@@ -27,7 +27,9 @@ def round_tick(val: float, tick: float = 0.25) -> float:
     return round(round(float(val) / tick) * tick, 2)
 
 
-def load_v11_config(json_path: Optional[str] = None) -> Dict[str, Any]:
+def load_v11_config(json_path: Optional[Any] = None) -> Dict[str, Any]:
+    if isinstance(json_path, dict):
+        return json_path
     if json_path is None:
         json_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "v11_0_official_config.json")
     with open(json_path, "r", encoding="utf-8") as f:

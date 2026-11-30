@@ -120,8 +120,10 @@ class StrategyEngineV11:
     """
     V11.0 正式定版生產級量化交易引擎 (1H 訊號 ＋ 5M 原價限價 ＋ 真複利)
     """
-    def __init__(self, config_path: Optional[str] = None, symbol: Optional[str] = None):
-        if config_path and os.path.exists(config_path):
+    def __init__(self, config_path: Optional[Any] = None, symbol: Optional[str] = None):
+        if isinstance(config_path, dict):
+            self.raw_cfg = config_path
+        elif config_path and isinstance(config_path, str) and os.path.exists(config_path):
             with open(config_path, "r", encoding="utf-8") as f:
                 self.raw_cfg = json.load(f)
         else:
@@ -273,13 +275,17 @@ class StrategyEngineV11:
         self,
         bar_idx: int,
         df: pd.DataFrame,
-        current_equity: float,
+        current_equity: float = 0.0,
         rolling_sortino: float = 0.5,
         df_4h: Optional[pd.DataFrame] = None,
         df_1h: Optional[pd.DataFrame] = None,
         consecutive_losses: int = 0,
-        peak_equity: Optional[float] = None
+        peak_equity: Optional[float] = None,
+        pool_usd: Optional[float] = None,
+        **kwargs: Any
     ) -> Tuple[Optional[TradeSignal], Optional[PendingLimitOrder]]:
+        if not current_equity and pool_usd:
+            current_equity = pool_usd
         """
         評估單根 K 棒（在 1H 週期為 Armed Setup，在 5m 週期為撮合判定）
         嚴格遵循 V11.0 純淨 R2 箱體反彈規則：
@@ -484,3 +490,7 @@ CONFIG = {
     "min_sl_offpeak": {"MES": 5.5, "MNQ": 22.0},
     "be_buffer_pts": {"MES": 0.75, "MNQ": 1.50},
 }
+
+CONFIG_PATH = os.path.join(CURRENT_DIR, "v11_0_official_config.json")
+CONFIG_V11 = CONFIG_PATH if os.path.exists(CONFIG_PATH) else CONFIG
+
