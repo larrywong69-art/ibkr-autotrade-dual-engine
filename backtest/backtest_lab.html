@@ -522,6 +522,42 @@
           <label class="form-label" for="inp-risk-mult">倉位風險縮放倍數 (Risk Multiplier)</label>
           <input type="number" id="inp-risk-mult" value="1.0" min="0.2" max="3.0" step="0.1" />
         </div>
+
+        <!-- 實戰五大防盲點機制開關與參數 -->
+        <div style="background:#090d16; border:1px solid rgba(56, 189, 248, 0.3); border-radius:8px; padding:10px; margin-top:10px;">
+          <div style="font-size:11px; font-weight:700; color:var(--blue); margin-bottom:8px; display:flex; align-items:center; justify-content:space-between;">
+            <span>🛡️ 實戰五大防盲點機制</span>
+            <span class="badge" style="font-size:10px;">全面開啟</span>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:7px; font-size:11px;">
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;" title="限價止盈必須穿過目標價至少 1 Tick (+0.25) 才計成交，杜絕排隊不成交的幻想">
+              <input type="checkbox" id="chk-penetration-fill" checked />
+              <span>限價單需穿透 1 Tick (+0.25) 方成交 (防排隊)</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;" title="依據 CME 季度日程（3/6/9/12月第二個週四）跨期扣除雙邊手續費與跨月點差摩擦">
+              <input type="checkbox" id="chk-roll-friction" checked />
+              <span>CME 季度轉倉扣減點差與雙邊佣金 (防失真)</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;" title="按50%維持保證金水平或淨值<=1,000美元設定盤中極端影線強平爆倉線">
+              <input type="checkbox" id="chk-margin-liq" checked />
+              <span>盤中維持保證金不足強制爆倉強平 (防幻想)</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:default;" title="同柱若同時觸及止蝕與止賺，一律按最劣情境優先判定為止蝕 (Worst-Case First)">
+              <input type="checkbox" id="chk-collision-sl" checked disabled />
+              <span style="color:#94a3b8;">同柱觸及 TP/SL 嚴格判定止損 (Worst-Case)</span>
+            </label>
+          </div>
+          <div class="form-grid" style="margin-top:8px;">
+            <div>
+              <label class="form-label" for="inp-oos-ratio" title="預留最新數據比例作為樣本外盲測，嚴禁參數調優">樣本外盲測 (OOS %)</label>
+              <input type="number" id="inp-oos-ratio" value="30" min="10" max="50" step="5" />
+            </div>
+            <div>
+              <label class="form-label" for="inp-entry-slip" title="市價開倉額外預扣滑價跳動點">市價開倉滑價 (點)</label>
+              <input type="number" id="inp-entry-slip" value="0.25" min="0" step="0.25" />
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- 3. 選擇最多 3 個策略同時比較 -->
@@ -644,6 +680,9 @@
                 <th>年化 CAGR</th>
                 <th>最大回撤 (MDD)</th>
                 <th>Sharpe / Sortino</th>
+                <th>樣本外 OOS (30% 盲測)</th>
+                <th>防盲點 (碰撞 / 穿透)</th>
+                <th>CME 轉倉摩擦</th>
                 <th>Calmar / UPI</th>
                 <th>盈虧比 (Payoff)</th>
                 <th>獲利因子 (PF)</th>
@@ -891,7 +930,12 @@
         slippage_points: parseFloat(document.getElementById('inp-slip').value || '0.25'),
         margin_per_contract: parseFloat(document.getElementById('inp-margin').value || '2400'),
         max_contracts_cap: parseInt(document.getElementById('inp-max-lots').value || '12', 10),
-        risk_multiplier: parseFloat(document.getElementById('inp-risk-mult').value || '1.0')
+        risk_multiplier: parseFloat(document.getElementById('inp-risk-mult').value || '1.0'),
+        limit_penetration_fill: document.getElementById('chk-penetration-fill') ? document.getElementById('chk-penetration-fill').checked : true,
+        enable_roll_friction: document.getElementById('chk-roll-friction') ? document.getElementById('chk-roll-friction').checked : true,
+        check_margin_liquidation: document.getElementById('chk-margin-liq') ? document.getElementById('chk-margin-liq').checked : true,
+        oos_ratio: (parseFloat(document.getElementById('inp-oos-ratio')?.value || '30')) / 100.0,
+        entry_slippage_points: parseFloat(document.getElementById('inp-entry-slip')?.value || '0.25')
       };
 
       const statusEl = document.getElementById('status-pill');
@@ -1000,8 +1044,17 @@
       tbody.innerHTML = Object.values(results).map(r => {
         const m = r.metrics;
         const mc = r.monte_carlo || {};
+        const oos = m.out_of_sample || {};
+        const bs = m.blind_spots || {};
         const pnlCls = m.net_profit >= 0 ? 'pos' : 'neg';
         const sign = m.net_profit >= 0 ? '+' : '';
+
+        const oosRating = oos.rating || '--';
+        let oosColor = 'var(--muted)';
+        if (oosRating.includes('A級')) oosColor = 'var(--green)';
+        else if (oosRating.includes('B級')) oosColor = 'var(--blue)';
+        else if (oosRating.includes('C級') || oosRating.includes('F級')) oosColor = 'var(--red)';
+
         return `
           <tr>
             <td>
@@ -1016,6 +1069,19 @@
             <td class="${m.cagr_pct >= 0 ? 'pos' : 'neg'}">${m.cagr_pct}%</td>
             <td class="neg">-${m.max_drawdown_pct}% ($${m.max_drawdown_usd.toLocaleString()})</td>
             <td><strong>${m.sharpe_ratio}</strong> / ${m.sortino_ratio}</td>
+            <td>
+              <span style="font-weight:800; color:${oosColor};">${oos.sharpe_ratio ?? '--'}</span> 
+              <span style="font-size:10px; color:var(--muted);">(留存 ${oos.sharpe_retention_pct ?? '--'}%)</span><br>
+              <span class="badge" style="font-size:9px; padding:1px 5px; color:${oosColor}; border-color:${oosColor};">${oosRating.split('·')[0].trim()}</span>
+            </td>
+            <td>
+              <span title="同柱碰撞按止損處理次數" style="color:var(--amber); font-weight:700;">${bs.collision_count ?? 0} 次碰撞</span><br>
+              <span title="穿透1Tick成交筆數" style="color:var(--blue); font-size:10px;">${bs.penetration_fills ?? 0} 次穿透</span>
+            </td>
+            <td>
+              <span style="color:var(--muted); font-weight:600;">${bs.roll_count ?? 0} 次轉倉</span><br>
+              <span class="neg" style="font-size:10px;">-$${(bs.roll_friction_cost_usd ?? 0).toFixed(2)}</span>
+            </td>
             <td><strong>${m.calmar_ratio}</strong> / <span style="color:#10b981;" title="Ulcer Performance Index (Martin Ratio)">${m.upi ?? '--'}</span></td>
             <td><strong class="pos">${m.payoff_ratio ?? '--'}</strong> : 1</td>
             <td><strong>${m.profit_factor}</strong></td>
@@ -1044,6 +1110,14 @@
       const r = results[targetId];
       if (!r) return;
       const m = r.metrics || {};
+      const oos = m.out_of_sample || {};
+      const bs = m.blind_spots || {};
+      const oosRating = oos.rating || '--';
+      let oosColor = 'var(--muted)';
+      if (oosRating.includes('A級')) oosColor = 'var(--green)';
+      else if (oosRating.includes('B級')) oosColor = 'var(--blue)';
+      else if (oosRating.includes('C級') || oosRating.includes('F級')) oosColor = 'var(--red)';
+
       const grid = document.getElementById('quant-metrics-grid');
       if (!grid) return;
 
@@ -1100,6 +1174,35 @@
             <div>• 下行波動率 (Downside Vol): <strong style="color:#cbd5e1;">${m.downside_volatility_pct ?? '--'}%</strong></div>
             <div>• 尾部比率 (Tail Ratio): <strong style="color:#10b981;">${m.tail_ratio ?? '--'}</strong></div>
             <div>• IB 實盤摩擦 (佣金+滑價): <strong style="color:#94a3b8;">$${((m.total_commission_usd || 0) + (m.total_slippage_usd || 0)).toLocaleString()}</strong></div>
+          </div>
+        </div>
+
+        <div style="background:#090d16; border:1px solid rgba(56,189,248,0.35); border-radius:8px; padding:12px; grid-column:span 2;">
+          <div style="font-size:12px; font-weight:700; color:#38bdf8; margin-bottom:8px; display:flex; align-items:center; justify-content:space-between;">
+            <span>🔬 實戰五大防盲點機制與樣本外 (OOS 30%) 過擬合審計</span>
+            <span class="badge" style="color:${oosColor}; border-color:${oosColor}; font-size:11px;">${oos.rating || '審計完成'}</span>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; font-size:11px; line-height:1.8; color:#cbd5e1;">
+            <div>
+              <div style="font-weight:700; color:#f1f5f9; margin-bottom:4px; border-bottom:1px solid rgba(255,255,255,0.08); padding-bottom:3px;">
+                📊 樣本外測試 (Out-of-Sample 30% 盲測)：
+              </div>
+              <div>• 樣本內 (IS 70%) Sharpe: <strong style="color:#fff;">${m.in_sample?.sharpe_ratio ?? '--'}</strong> (CAGR: ${m.in_sample?.cagr_pct ?? '--'}%)</div>
+              <div>• 樣本外 (OOS 30%) Sharpe: <strong style="color:${oosColor};">${oos.sharpe_ratio ?? '--'}</strong> (CAGR: ${oos.cagr_pct ?? '--'}%)</div>
+              <div>• Sharpe 留存率 (Retention): <strong style="color:${oosColor};">${oos.sharpe_retention_pct ?? '--'}%</strong></div>
+              <div>• 策略退化比率 (Degradation): <strong style="color:#38bdf8;">${oos.degradation_ratio ?? '--'}</strong></div>
+              <div>• 過度擬合綜合審計結論: <strong style="color:${oosColor};">${oos.rating ?? '--'}</strong></div>
+            </div>
+            <div>
+              <div style="font-weight:700; color:#f1f5f9; margin-bottom:4px; border-bottom:1px solid rgba(255,255,255,0.08); padding-bottom:3px;">
+                🛡️ 實戰摩擦與微觀執行審查：
+              </div>
+              <div>• 同柱碰撞最劣判定 (SL First): <strong style="color:var(--amber);">${bs.collision_count ?? 0} 次</strong> (消除偷看先觸TP幻想)</div>
+              <div>• 限價單穿價 1 Tick 成交: <strong style="color:var(--blue);">${bs.penetration_fills ?? 0} 筆</strong> (杜絕盤口排隊無法成交)</div>
+              <div>• CME 季度轉倉日程扣費: <strong style="color:#cbd5e1;">${bs.roll_count ?? 0} 次</strong> (累計扣除 <strong class="neg">-$${(bs.roll_friction_cost_usd ?? 0).toFixed(2)}</strong>)</div>
+              <div>• 盤中維持保證金爆倉強平: <strong style="color:${(bs.margin_liquidations || 0) > 0 ? 'var(--red)' : 'var(--green)'};">${bs.margin_liquidations ?? 0} 次強平</strong> (淨值熔斷保全機制)</div>
+              <div>• 市價與止損點差預扣: <strong>${m.entry_slippage_points ?? 0.25} pt 開倉 + ${m.slippage_points ?? 0.25} pt 平倉</strong></div>
+            </div>
           </div>
         </div>
       `;
@@ -1226,6 +1329,16 @@
       tBody.innerHTML = trades.slice().reverse().map(t => {
         const isLong = t.direction === 'LONG';
         const pnlCls = t.pnl >= 0 ? 'pos' : 'neg';
+        let exitTags = '';
+        if (t.is_collision) {
+          exitTags += ` <span class="badge" style="background:rgba(245,158,11,0.18); color:#f59e0b; border-color:rgba(245,158,11,0.4); font-size:10px; margin-left:4px;" title="同柱同時觸及TP與SL，嚴格判定SL優先">⚠️同柱碰撞</span>`;
+        }
+        if (t.is_margin_liquidation) {
+          exitTags += ` <span class="badge" style="background:rgba(244,63,94,0.22); color:#f43f5e; border-color:rgba(244,63,94,0.4); font-size:10px; margin-left:4px;" title="保證金不足強制爆倉強平">💥保證金強平</span>`;
+        }
+        if (t.roll_events && t.roll_events > 0) {
+          exitTags += ` <span class="badge" style="background:rgba(56,189,248,0.18); color:#38bdf8; border-color:rgba(56,189,248,0.4); font-size:10px; margin-left:4px;" title="CME季度轉倉扣減點差手續費">🔄轉倉${t.roll_events}次</span>`;
+        }
         return `
           <tr class="clickable-row" id="trade-row-${t.trade_id}" onclick="focusTradeOnChart('${stratId}', ${t.trade_id})">
             <td>#${t.trade_id}</td>
@@ -1239,7 +1352,7 @@
             <td style="color:var(--green);">${t.tp1_price.toFixed(2)} / ${t.tp2_price.toFixed(2)}</td>
             <td>${t.exit_time}</td>
             <td>${t.exit_price.toFixed(2)}</td>
-            <td>${t.exit_reason}</td>
+            <td>${t.exit_reason}${exitTags}</td>
             <td class="${pnlCls}">${t.pnl >= 0 ? '+' : ''}$${t.pnl.toFixed(2)}</td>
             <td>$${t.equity_after.toLocaleString()}</td>
           </tr>

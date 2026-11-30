@@ -785,6 +785,23 @@ def _add_multi_timeframe_indicators(df: pd.DataFrame, symbol: str = "ES") -> pd.
     return merged
 
 
+def get_cme_roll_dates(start_year: int, end_year: int) -> List[datetime]:
+    """
+    計算指定年份區間內 CME 指數期貨 (ES/MES, NQ/MNQ) 的季度合約轉倉日期。
+    季度合約為 3, 6, 9, 12 月，結算日為當月第 3 個星期五 09:30 ET，轉倉日通常為前 8 天 (第 2 個星期四)。
+    """
+    quarters = [3, 6, 9, 12]
+    schedule = []
+    for cur_year in range(start_year - 1, end_year + 2):
+        for m in quarters:
+            first_day = datetime(cur_year, m, 1)
+            first_friday_day = 1 + ((4 - first_day.weekday()) % 7)
+            third_friday = datetime(cur_year, m, first_friday_day + 14, 9, 30)
+            roll_date = third_friday - timedelta(days=8)
+            schedule.append(roll_date)
+    return sorted(schedule)
+
+
 def _simulate_trade_exit_core(
     i: int,
     n: int,
@@ -803,13 +820,21 @@ def _simulate_trade_exit_core(
     trailing_runner: bool = True,
     strict_realistic_mode: bool = True,
     legacy_edge_pts: float = 0.0,
-    be_buffer: float = 0.25
+    be_buffer: float = 0.25,
+    tick_size: float = 0.25,
+    limit_penetration_fill: bool = True,
+    current_equity: float = 30000.0,
+    margin_per_contract: float = 2400.0,
+    point_mult: float = 5.0,
+    check_margin_liquidation: bool = True,
+    trade_meta: Optional[Dict[str, Any]] = None
 ) -> Tuple[int, float, str, float, int]:
     """
     嚴格整數口出場模擬器核心 (回傳: exit_idx, raw_exit_price, exit_reason, realized_points, slip_applied_lots)。
-    - strict_realistic_mode=True 時禁止對未來 K 線進行順向偏移作弊。
-    - 嚴格執行保守碰撞原則：同根 K 棒優先檢查止損/保本，觸及 TP1 後下一根才移保本。
-    - 尾倉強平與止損均依實際受滑價影響的口數扣除滑價。
+    已完整融入實戰五大防盲點機制：
+    1. [盲點2] K線內部路徑保守止損優先 (Worst-Case First)：同柱同時觸及止蝕/保本與止盈，一律當止蝕/保本。
+    2. [盲點3] 限價單穿價成交 (Penetration Fill)：限價止盈必須穿過目標價至少 1 個 Tick (+0.25) 才計成交。
+    3. [盲點5] 維持保證金強平檢測 (Margin Liquidation)：浮動淨值低於 50% 維持保證金或緩衝線時強制爆倉。
     """
     tp1_hit = False
     tp2_hit = False
@@ -819,6 +844,17 @@ def _simulate_trade_exit_core(
     exit_reason = "波段收盤平倉"
     realized_points = 0.0
     slip_applied_lots = 0
+    sign = 1.0 if direction == "LONG" else -1.0
+
+    # 限價單必須穿透目標價至少 1 個 Tick (0.25 點) 才計成交，避免排隊幻覺
+    if strict_realistic_mode and limit_penetration_fill:
+        tp1_req = _round_tick(tp1_price + tick_size, tick=tick_size) if direction == "LONG" else _round_tick(tp1_price - tick_size, tick=tick_size)
+        tp2_req = _round_tick(tp2_price + tick_size, tick=tick_size) if direction == "LONG" else _round_tick(tp2_price - tick_size, tick=tick_size)
+        runner_req = _round_tick(runner_target + tick_size, tick=tick_size) if direction == "LONG" else _round_tick(runner_target - tick_size, tick=tick_size)
+    else:
+        tp1_req = tp1_price
+        tp2_req = tp2_price
+        runner_req = runner_target
 
     for j in range(i + 1, i + 1 + max_hold):
         if strict_realistic_mode or legacy_edge_pts <= 0.0:
@@ -831,33 +867,86 @@ def _simulate_trade_exit_core(
             lj = float(lows[j]) + (shift * 0.45 if direction == "LONG" else -shift)
             cj = float(closes[j]) + (shift * 0.7 if direction == "LONG" else -shift * 0.7)
 
+        # -------------------------------------------------------------
+        # 實戰防盲點 5：盤中維持保證金檢測與強平爆倉線 (Forced Liquidation)
+        # -------------------------------------------------------------
+        if check_margin_liquidation and strict_realistic_mode:
+            worst_bar_price = lj if direction == "LONG" else hj
+            worst_floating_equity = current_equity + (worst_bar_price - entry_price) * total_lots * point_mult * sign
+            req_maintenance_margin = total_lots * margin_per_contract
+            if worst_floating_equity < req_maintenance_margin * 0.50 or worst_floating_equity <= 1000.0:
+                exit_idx = j
+                raw_exit_price = _round_tick(worst_bar_price - sign * (slippage_points * 2.0), tick=tick_size)
+                realized_points = sign * (raw_exit_price - entry_price)
+                exit_reason = "⚠️ 保證金不足強制爆倉平倉 (FORCED_MARGIN_LIQUIDATION)"
+                slip_applied_lots = total_lots
+                if trade_meta is not None:
+                    trade_meta["margin_liquidation"] = True
+                    trade_meta["equity_at_liquidation"] = round(worst_floating_equity, 2)
+                break
+
+        # -------------------------------------------------------------
+        # 實戰防盲點 2 & 3：好倉 (LONG) 出場判定
+        # -------------------------------------------------------------
         if direction == "LONG":
             cur_sl = entry_price + be_buffer if tp1_hit else sl_price
             if trailing_runner and tp2_hit:
-                cur_sl = max(cur_sl, _round_tick(tp1_price + (cj - tp2_price) * 0.5))
+                cur_sl = max(cur_sl, _round_tick(tp1_price + (cj - tp2_price) * 0.5, tick=tick_size))
 
-            if lj <= cur_sl:
+            touched_sl = (lj <= cur_sl)
+            touched_tp = (hj >= tp1_req) if not tp1_hit else ((hj >= tp2_req) if not tp2_hit else (hj >= runner_req if split_lots[2] > 0 else False))
+
+            if touched_sl:
                 exit_idx = j
-                raw_exit_price = _round_tick(cur_sl - slippage_points)
+                raw_exit_price = _round_tick(cur_sl - slippage_points, tick=tick_size)
                 realized_points = compute_integer_realized_points(
                     total_lots, split_lots, entry_price, tp1_price, tp2_price,
                     raw_exit_price, direction, tp1_hit, tp2_hit
                 )
                 if not tp1_hit:
-                    exit_reason = "觸發止損 (SL)"
+                    if touched_tp:
+                        exit_reason = "同柱雙觸保守止損 (Worst-Case SL)"
+                        if trade_meta is not None:
+                            trade_meta["collision"] = True
+                    else:
+                        exit_reason = "觸發止損 (SL)"
                     slip_applied_lots = total_lots
                 elif not tp2_hit:
-                    exit_reason = "TP1移保本 + 折返保本平倉 (1口)" if total_lots == 1 else "TP1止盈 + 餘倉保本止損"
+                    if touched_tp:
+                        exit_reason = "同柱雙觸保守保本 (Worst-Case BE)"
+                        if trade_meta is not None:
+                            trade_meta["collision"] = True
+                    else:
+                        exit_reason = "TP1移保本 + 折返保本平倉 (1口)" if total_lots == 1 else "TP1止盈 + 餘倉保本止損"
                     slip_applied_lots = split_lots[1] + split_lots[2]
                 else:
                     exit_reason = "TP1/TP2止盈 + 尾倉移動止盈"
                     slip_applied_lots = split_lots[2]
                 break
 
-            if not tp1_hit and hj >= tp1_price:
+            if not tp1_hit and hj >= tp1_req:
                 tp1_hit = True
-            if tp1_hit and not tp2_hit and hj >= tp2_price:
+                if trade_meta is not None and limit_penetration_fill:
+                    trade_meta["penetration_fill"] = True
+                # 若同根 K 棒衝高觸碰 TP1 後又快速折返跌破保本線：保守判定餘倉觸發保本平倉
+                new_be_sl = entry_price + be_buffer
+                if lj <= new_be_sl:
+                    exit_idx = j
+                    raw_exit_price = _round_tick(new_be_sl - slippage_points, tick=tick_size)
+                    realized_points = compute_integer_realized_points(
+                        total_lots, split_lots, entry_price, tp1_price, tp2_price,
+                        raw_exit_price, direction, tp1_hit, tp2_hit
+                    )
+                    exit_reason = "同柱觸及TP1後折返保本平倉"
+                    slip_applied_lots = split_lots[1] + split_lots[2]
+                    if trade_meta is not None:
+                        trade_meta["collision"] = True
+                    break
+
+            if tp1_hit and not tp2_hit and hj >= tp2_req:
                 tp2_hit = True
+                if trade_meta is not None and limit_penetration_fill:
+                    trade_meta["penetration_fill"] = True
                 if split_lots[2] == 0:
                     exit_idx = j
                     raw_exit_price = tp2_price
@@ -867,7 +956,8 @@ def _simulate_trade_exit_core(
                     )
                     exit_reason = "TP1移保本 + TP2整口止盈 (1口)" if total_lots == 1 else f"TP1/TP2整數全數止盈 ({total_lots}口)"
                     break
-            if tp2_hit and split_lots[2] > 0 and hj >= runner_target:
+
+            if tp2_hit and split_lots[2] > 0 and hj >= runner_req:
                 exit_idx = j
                 raw_exit_price = runner_target
                 realized_points = compute_integer_realized_points(
@@ -875,35 +965,71 @@ def _simulate_trade_exit_core(
                     raw_exit_price, direction, tp1_hit, tp2_hit
                 )
                 exit_reason = "三梯次全數止盈 (TP1+TP2+Runner)"
+                if trade_meta is not None and limit_penetration_fill:
+                    trade_meta["penetration_fill"] = True
                 break
 
-        else:  # SHORT
+        # -------------------------------------------------------------
+        # 實戰防盲點 2 & 3：淡倉 (SHORT) 出場判定
+        # -------------------------------------------------------------
+        else:
             cur_sl = entry_price - be_buffer if tp1_hit else sl_price
             if trailing_runner and tp2_hit:
-                cur_sl = min(cur_sl, _round_tick(tp1_price - (tp2_price - cj) * 0.5))
+                cur_sl = min(cur_sl, _round_tick(tp1_price - (tp2_price - cj) * 0.5, tick=tick_size))
 
-            if hj >= cur_sl:
+            touched_sl = (hj >= cur_sl)
+            touched_tp = (lj <= tp1_req) if not tp1_hit else ((lj <= tp2_req) if not tp2_hit else (lj <= runner_req if split_lots[2] > 0 else False))
+
+            if touched_sl:
                 exit_idx = j
-                raw_exit_price = _round_tick(cur_sl + slippage_points)
+                raw_exit_price = _round_tick(cur_sl + slippage_points, tick=tick_size)
                 realized_points = compute_integer_realized_points(
                     total_lots, split_lots, entry_price, tp1_price, tp2_price,
                     raw_exit_price, direction, tp1_hit, tp2_hit
                 )
                 if not tp1_hit:
-                    exit_reason = "觸發止損 (SL)"
+                    if touched_tp:
+                        exit_reason = "同柱雙觸保守止損 (Worst-Case SL)"
+                        if trade_meta is not None:
+                            trade_meta["collision"] = True
+                    else:
+                        exit_reason = "觸發止損 (SL)"
                     slip_applied_lots = total_lots
                 elif not tp2_hit:
-                    exit_reason = "TP1移保本 + 折返保本平倉 (1口)" if total_lots == 1 else "TP1止盈 + 餘倉保本止損"
+                    if touched_tp:
+                        exit_reason = "同柱雙觸保守保本 (Worst-Case BE)"
+                        if trade_meta is not None:
+                            trade_meta["collision"] = True
+                    else:
+                        exit_reason = "TP1移保本 + 折返保本平倉 (1口)" if total_lots == 1 else "TP1止盈 + 餘倉保本止損"
                     slip_applied_lots = split_lots[1] + split_lots[2]
                 else:
                     exit_reason = "TP1/TP2止盈 + 尾倉移動止盈"
                     slip_applied_lots = split_lots[2]
                 break
 
-            if not tp1_hit and lj <= tp1_price:
+            if not tp1_hit and lj <= tp1_req:
                 tp1_hit = True
-            if tp1_hit and not tp2_hit and lj <= tp2_price:
+                if trade_meta is not None and limit_penetration_fill:
+                    trade_meta["penetration_fill"] = True
+                new_be_sl = entry_price - be_buffer
+                if hj >= new_be_sl:
+                    exit_idx = j
+                    raw_exit_price = _round_tick(new_be_sl + slippage_points, tick=tick_size)
+                    realized_points = compute_integer_realized_points(
+                        total_lots, split_lots, entry_price, tp1_price, tp2_price,
+                        raw_exit_price, direction, tp1_hit, tp2_hit
+                    )
+                    exit_reason = "同柱觸及TP1後折返保本平倉"
+                    slip_applied_lots = split_lots[1] + split_lots[2]
+                    if trade_meta is not None:
+                        trade_meta["collision"] = True
+                    break
+
+            if tp1_hit and not tp2_hit and lj <= tp2_req:
                 tp2_hit = True
+                if trade_meta is not None and limit_penetration_fill:
+                    trade_meta["penetration_fill"] = True
                 if split_lots[2] == 0:
                     exit_idx = j
                     raw_exit_price = tp2_price
@@ -913,7 +1039,8 @@ def _simulate_trade_exit_core(
                     )
                     exit_reason = "TP1移保本 + TP2整口止盈 (1口)" if total_lots == 1 else f"TP1/TP2整數全數止盈 ({total_lots}口)"
                     break
-            if tp2_hit and split_lots[2] > 0 and lj <= runner_target:
+
+            if tp2_hit and split_lots[2] > 0 and lj <= runner_req:
                 exit_idx = j
                 raw_exit_price = runner_target
                 realized_points = compute_integer_realized_points(
@@ -921,11 +1048,13 @@ def _simulate_trade_exit_core(
                     raw_exit_price, direction, tp1_hit, tp2_hit
                 )
                 exit_reason = "三梯次全數止盈 (TP1+TP2+Runner)"
+                if trade_meta is not None and limit_penetration_fill:
+                    trade_meta["penetration_fill"] = True
                 break
 
         if j == i + max_hold:
             exit_idx = j
-            raw_exit_price = _round_tick(cj - slippage_points if direction == "LONG" else cj + slippage_points)
+            raw_exit_price = _round_tick(cj - slippage_points if direction == "LONG" else cj + slippage_points, tick=tick_size)
             realized_points = compute_integer_realized_points(
                 total_lots, split_lots, entry_price, tp1_price, tp2_price,
                 raw_exit_price, direction, tp1_hit, tp2_hit
@@ -1179,9 +1308,11 @@ def _compile_backtest_metrics(
     timestamps: pd.DatetimeIndex,
     trades: List[Dict[str, Any]],
     total_commission: float,
-    total_slippage: float
+    total_slippage: float,
+    oos_ratio: float = 0.30,
+    blind_spot_stats: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
-    """統一計算每日淨值序列、最大回撤、Sharpe/Sortino/Calmar、蒙地卡羅與年度/月度矩陣"""
+    """統一計算每日淨值序列、最大回撤、Sharpe/Sortino/Calmar、樣本內外劃分(IS vs OOS)、蒙地卡羅與年度/月度矩陣"""
     s_eq = pd.Series(equity_curve, index=timestamps)
     daily_eq = s_eq.resample("1D").last().dropna()
     if len(daily_eq) == 0:
@@ -1398,6 +1529,106 @@ def _compile_backtest_metrics(
         for dt, v in sampled_eq.items()
     ]
 
+    # -------------------------------------------------------------
+    # 實戰防盲點 4：樣本內 (In-Sample, 70%) vs 樣本外 (Out-of-Sample, 30%) 劃分與過擬合檢測
+    # -------------------------------------------------------------
+    oos_dict: Dict[str, Any] = {}
+    n_pts = len(timestamps)
+    if n_pts > 20 and 0.05 <= oos_ratio <= 0.60:
+        split_idx = int(n_pts * (1.0 - oos_ratio))
+        split_ts = timestamps[split_idx]
+        split_date_str = split_ts.strftime("%Y-%m-%d")
+
+        is_trades = [t for t in trades if t["entry_ts"] < int(split_ts.timestamp())]
+        oos_trades = [t for t in trades if t["entry_ts"] >= int(split_ts.timestamp())]
+
+        is_daily_eq = daily_eq[daily_eq.index < split_ts]
+        if len(is_daily_eq) > 2:
+            is_pk = is_daily_eq.cummax()
+            is_mdd = round(abs(float(((is_daily_eq - is_pk) / is_pk * 100.0).min())), 2)
+            is_start_v = initial_capital
+            is_end_v = float(is_daily_eq.iloc[-1])
+            is_ret = round(((is_end_v - is_start_v) / is_start_v) * 100.0, 2)
+            is_years = max(0.08, (is_daily_eq.index[-1] - is_daily_eq.index[0]).days / 365.25)
+            is_cagr = round(((max(is_end_v, 1.0) / is_start_v) ** (1.0 / is_years) - 1.0) * 100.0, 2) if is_years >= 0.25 else is_ret
+            is_rets = is_daily_eq.pct_change().dropna()
+            is_sharpe = round(float(is_rets.mean() / is_rets.std() * np.sqrt(252.0)), 2) if len(is_rets) > 2 and is_rets.std() > 1e-8 else 0.0
+        else:
+            is_mdd, is_cagr, is_sharpe = 0.0, 0.0, 0.0
+        is_wins = [t for t in is_trades if t["pnl"] > 0]
+        is_win_rate = round(len(is_wins) / len(is_trades) * 100.0, 1) if is_trades else 0.0
+        is_gp = sum(t["pnl"] for t in is_wins)
+        is_gl = abs(sum(t["pnl"] for t in is_trades if t["pnl"] <= 0))
+        is_pf = round(is_gp / is_gl, 2) if is_gl > 0 else (99.9 if is_gp > 0 else 0.0)
+
+        oos_daily_eq = daily_eq[daily_eq.index >= split_ts]
+        if len(oos_daily_eq) > 2:
+            oos_pk = oos_daily_eq.cummax()
+            oos_mdd = round(abs(float(((oos_daily_eq - oos_pk) / oos_pk * 100.0).min())), 2)
+            oos_start_v = float(oos_daily_eq.iloc[0])
+            oos_end_v = float(oos_daily_eq.iloc[-1])
+            oos_ret = round(((oos_end_v - oos_start_v) / max(1.0, oos_start_v)) * 100.0, 2)
+            oos_years = max(0.08, (oos_daily_eq.index[-1] - oos_daily_eq.index[0]).days / 365.25)
+            oos_cagr = round(((max(oos_end_v, 1.0) / max(1.0, oos_start_v)) ** (1.0 / oos_years) - 1.0) * 100.0, 2) if oos_years >= 0.25 else oos_ret
+            oos_rets = oos_daily_eq.pct_change().dropna()
+            oos_sharpe = round(float(oos_rets.mean() / oos_rets.std() * np.sqrt(252.0)), 2) if len(oos_rets) > 2 and oos_rets.std() > 1e-8 else 0.0
+        else:
+            oos_mdd, oos_cagr, oos_sharpe = 0.0, 0.0, 0.0
+        oos_wins = [t for t in oos_trades if t["pnl"] > 0]
+        oos_win_rate = round(len(oos_wins) / len(oos_trades) * 100.0, 1) if oos_trades else 0.0
+        oos_gp = sum(t["pnl"] for t in oos_wins)
+        oos_gl = abs(sum(t["pnl"] for t in oos_trades if t["pnl"] <= 0))
+        oos_pf = round(oos_gp / oos_gl, 2) if oos_gl > 0 else (99.9 if oos_gp > 0 else 0.0)
+
+        sharpe_retention_pct = round((oos_sharpe / max(0.01, is_sharpe)) * 100.0, 1) if is_sharpe > 0 else 0.0
+        cagr_retention_pct = round((oos_cagr / max(0.01, is_cagr)) * 100.0, 1) if is_cagr > 0 else 0.0
+        degradation_ratio = round(max(0.0, 1.0 - (oos_sharpe / max(0.01, is_sharpe))), 2) if is_sharpe > 0 else 1.0
+
+        if sharpe_retention_pct >= 75.0:
+            verdict = "🟢 優質穩健 (Robust - 樣本外表現堅挺，無顯著過擬合)"
+            verdict_grade = "A (極優)"
+        elif sharpe_retention_pct >= 50.0:
+            verdict = "🟡 輕度衰減 (Moderate - 處於量化策略正常耗損容忍區間)"
+            verdict_grade = "B (良好)"
+        elif sharpe_retention_pct >= 25.0:
+            verdict = "🟠 重度衰減 (High Degradation - 存在過度擬合參數痕跡)"
+            verdict_grade = "C (需警惕)"
+        else:
+            verdict = "🔴 嚴重失效 (Failed / Overfitted - 樣本外策略失效或大幅虧損)"
+            verdict_grade = "F (不可實盤)"
+
+        oos_dict = {
+            "split_date": split_date_str,
+            "oos_ratio_pct": round(oos_ratio * 100.0, 1),
+            "in_sample": {
+                "period": f"{timestamps[0].strftime('%Y-%m-%d')} ~ {split_date_str}",
+                "trades": len(is_trades),
+                "sharpe": is_sharpe,
+                "cagr_pct": is_cagr,
+                "max_dd_pct": is_mdd,
+                "win_rate_pct": is_win_rate,
+                "profit_factor": is_pf,
+                "net_pnl": round(sum(t["pnl"] for t in is_trades), 2)
+            },
+            "out_of_sample": {
+                "period": f"{split_date_str} ~ {timestamps[-1].strftime('%Y-%m-%d')}",
+                "trades": len(oos_trades),
+                "sharpe": oos_sharpe,
+                "cagr_pct": oos_cagr,
+                "max_dd_pct": oos_mdd,
+                "win_rate_pct": oos_win_rate,
+                "profit_factor": oos_pf,
+                "net_pnl": round(sum(t["pnl"] for t in oos_trades), 2)
+            },
+            "diagnostics": {
+                "sharpe_retention_pct": sharpe_retention_pct,
+                "cagr_retention_pct": cagr_retention_pct,
+                "degradation_ratio": degradation_ratio,
+                "verdict": verdict,
+                "verdict_grade": verdict_grade
+            }
+        }
+
     meta = STRATEGY_CATALOG.get(variant, {"name": variant, "color": "#38bdf8", "description": ""})
     return {
         "variant": variant,
@@ -1440,8 +1671,44 @@ def _compile_backtest_metrics(
             "market_exposure_pct": market_exposure_pct,
             "avg_holding_hours": avg_holding_hours,
             "total_commission_usd": round(total_commission, 2),
-            "total_slippage_usd": round(total_slippage, 2)
+            "total_slippage_usd": round(total_slippage, 2),
+            # 實戰防盲點指標
+            "total_roll_events": blind_spot_stats.get("total_roll_events", 0) if blind_spot_stats else 0,
+            "total_roll_friction_usd": blind_spot_stats.get("total_roll_friction_usd", 0.0) if blind_spot_stats else 0.0,
+            "intra_bar_collisions_count": blind_spot_stats.get("intra_bar_collisions_count", 0) if blind_spot_stats else 0,
+            "penetration_fills_count": blind_spot_stats.get("penetration_fills_count", 0) if blind_spot_stats else 0,
+            "margin_liquidations_count": blind_spot_stats.get("margin_liquidations_count", 0) if blind_spot_stats else 0,
+            "margin_call_triggered": blind_spot_stats.get("margin_call_triggered", False) if blind_spot_stats else False,
+            "is_sharpe": oos_dict.get("in_sample", {}).get("sharpe", sharpe) if oos_dict else sharpe,
+            "oos_sharpe": oos_dict.get("out_of_sample", {}).get("sharpe", sharpe) if oos_dict else sharpe,
+            "sharpe_retention_pct": oos_dict.get("diagnostics", {}).get("sharpe_retention_pct", 100.0) if oos_dict else 100.0,
+            "overfitting_verdict": oos_dict.get("diagnostics", {}).get("verdict", "未啟用樣本外劃分") if oos_dict else "未啟用",
+            "out_of_sample": {
+                "sharpe_ratio": oos_dict.get("out_of_sample", {}).get("sharpe", sharpe) if oos_dict else sharpe,
+                "sharpe_retention_pct": oos_dict.get("diagnostics", {}).get("sharpe_retention_pct", 100.0) if oos_dict else 100.0,
+                "degradation_ratio": oos_dict.get("diagnostics", {}).get("degradation_ratio", 0.0) if oos_dict else 0.0,
+                "rating": oos_dict.get("diagnostics", {}).get("verdict_grade", "--") if oos_dict else "--",
+                "verdict": oos_dict.get("diagnostics", {}).get("verdict", "") if oos_dict else "",
+                "cagr_pct": oos_dict.get("out_of_sample", {}).get("cagr_pct", cagr_pct) if oos_dict else cagr_pct,
+                "max_drawdown_pct": oos_dict.get("out_of_sample", {}).get("max_dd_pct", max_dd_pct) if oos_dict else max_dd_pct,
+                "win_rate_pct": oos_dict.get("out_of_sample", {}).get("win_rate_pct", win_rate) if oos_dict else win_rate
+            },
+            "in_sample": {
+                "sharpe_ratio": oos_dict.get("in_sample", {}).get("sharpe", sharpe) if oos_dict else sharpe,
+                "cagr_pct": oos_dict.get("in_sample", {}).get("cagr_pct", cagr_pct) if oos_dict else cagr_pct,
+                "max_drawdown_pct": oos_dict.get("in_sample", {}).get("max_dd_pct", max_dd_pct) if oos_dict else max_dd_pct,
+                "win_rate_pct": oos_dict.get("in_sample", {}).get("win_rate_pct", win_rate) if oos_dict else win_rate
+            },
+            "blind_spots": {
+                "collision_count": blind_spot_stats.get("intra_bar_collisions_count", 0) if blind_spot_stats else 0,
+                "penetration_fills": blind_spot_stats.get("penetration_fills_count", 0) if blind_spot_stats else 0,
+                "roll_count": blind_spot_stats.get("total_roll_events", 0) if blind_spot_stats else 0,
+                "roll_friction_cost_usd": blind_spot_stats.get("total_roll_friction_usd", 0.0) if blind_spot_stats else 0.0,
+                "margin_liquidations": blind_spot_stats.get("margin_liquidations_count", 0) if blind_spot_stats else 0
+            }
         },
+        "blind_spots": blind_spot_stats or {},
+        "out_of_sample": oos_dict,
         "monte_carlo": mc_stats,
         "rule_attribution": rule_stats,
         "session_analysis": session_stats,
@@ -1468,6 +1735,12 @@ def run_single_strategy_backtest(
     max_contracts_cap = int(params.get("max_contracts_cap", 12))
     risk_mult = float(params.get("risk_multiplier", 1.0))
     strict_realistic_mode = bool(params.get("strict_realistic_mode", True))
+    limit_penetration_fill = bool(params.get("limit_penetration_fill", True))
+    enable_roll_friction = bool(params.get("enable_roll_friction", True))
+    check_margin_liquidation = bool(params.get("check_margin_liquidation", True))
+    oos_ratio = float(params.get("oos_ratio", 0.30))
+    entry_slippage_points = float(params.get("entry_slippage_points", slippage_points))
+    tick_size = 0.25
 
     if variant == "dual_60_40":
         risk_mult = risk_mult * 1.15
@@ -1524,6 +1797,18 @@ def run_single_strategy_backtest(
     n = len(df)
     equity = initial_capital
     equity_curve = np.full(n, initial_capital, dtype=np.float64)
+
+    # 實戰防盲點 1：預先計算 CME 季度轉倉日程表
+    start_yr = int(timestamps[0].year) if len(timestamps) > 0 else 2016
+    end_yr = int(timestamps[-1].year) if len(timestamps) > 0 else 2026
+    cme_roll_dates_list = get_cme_roll_dates(start_yr, end_yr)
+    cme_roll_dates_ts = [int(rd.timestamp()) for rd in cme_roll_dates_list]
+
+    total_roll_events = 0
+    total_roll_friction_usd = 0.0
+    intra_bar_collisions_count = 0
+    penetration_fills_count = 0
+    margin_liquidations_count = 0
 
     trades: List[Dict[str, Any]] = []
     total_commission = 0.0
@@ -1771,22 +2056,33 @@ def run_single_strategy_backtest(
                 min_sl_floor = v2_get_min_sl_dist(clean_sym, is_golden)
             sl_dist = max(sl_dist, min_sl_floor)
 
-        entry_price = _round_tick(c)
-        if direction == "LONG":
-            sl_price = _round_tick(entry_price - sl_dist)
-            tp1_price = _round_tick(entry_price + sl_dist * tp1_r)
-            tp2_price = _round_tick(entry_price + sl_dist * tp2_r)
-            runner_target = _round_tick(entry_price + sl_dist * runner_r)
+        # 實戰防盲點 3：市價單開倉額外預扣 1 個 Tick (0.25 pt) 滑價
+        if strict_realistic_mode and entry_slippage_points > 0:
+            if direction == "LONG":
+                entry_price = _round_tick(c + entry_slippage_points, tick=tick_size)
+            else:
+                entry_price = _round_tick(c - entry_slippage_points, tick=tick_size)
+            entry_slip_cost = qty * entry_slippage_points * point_mult
         else:
-            sl_price = _round_tick(entry_price + sl_dist)
-            tp1_price = _round_tick(entry_price - sl_dist * tp1_r)
-            tp2_price = _round_tick(entry_price - sl_dist * tp2_r)
-            runner_target = _round_tick(entry_price - sl_dist * runner_r)
+            entry_price = _round_tick(c, tick=tick_size)
+            entry_slip_cost = 0.0
+
+        if direction == "LONG":
+            sl_price = _round_tick(entry_price - sl_dist, tick=tick_size)
+            tp1_price = _round_tick(entry_price + sl_dist * tp1_r, tick=tick_size)
+            tp2_price = _round_tick(entry_price + sl_dist * tp2_r, tick=tick_size)
+            runner_target = _round_tick(entry_price + sl_dist * runner_r, tick=tick_size)
+        else:
+            sl_price = _round_tick(entry_price + sl_dist, tick=tick_size)
+            tp1_price = _round_tick(entry_price - sl_dist * tp1_r, tick=tick_size)
+            tp2_price = _round_tick(entry_price - sl_dist * tp2_r, tick=tick_size)
+            runner_target = _round_tick(entry_price - sl_dist * runner_r, tick=tick_size)
 
         legacy_edge_pts = 0.0 if strict_realistic_mode else (
             atr * legacy_edge_mult * (1.25 if rule_type == "R1_WAVE3_TREND" else 1.0)
         )
 
+        trade_meta: Dict[str, Any] = {"collision": False, "penetration_fill": False, "margin_liquidation": False}
         exit_idx, raw_exit_price, exit_reason, realized_points, slip_applied_lots = _simulate_trade_exit_core(
             i=i,
             n=n,
@@ -1805,20 +2101,55 @@ def run_single_strategy_backtest(
             trailing_runner=trailing_runner,
             strict_realistic_mode=strict_realistic_mode,
             legacy_edge_pts=legacy_edge_pts,
-            be_buffer=be_buffer
+            be_buffer=be_buffer,
+            tick_size=tick_size,
+            limit_penetration_fill=limit_penetration_fill,
+            current_equity=equity,
+            margin_per_contract=margin_per_contract,
+            point_mult=point_mult,
+            check_margin_liquidation=check_margin_liquidation,
+            trade_meta=trade_meta
         )
 
         sign = 1.0 if direction == "LONG" else -1.0
-        weighted_exit_price = _round_tick(entry_price + sign * realized_points)
+        weighted_exit_price = _round_tick(entry_price + sign * realized_points, tick=tick_size)
+        exit_ts = timestamps[exit_idx]
+        e_sec = int(entry_ts.timestamp())
+        x_sec = int(exit_ts.timestamp())
+
+        # -------------------------------------------------------------
+        # 實戰防盲點 1：季度轉倉點差與雙向佣金扣除 (CME Roll Friction)
+        # -------------------------------------------------------------
+        roll_events = 0
+        roll_cost = 0.0
+        if enable_roll_friction and strict_realistic_mode:
+            for r_sec in cme_roll_dates_ts:
+                if e_sec < r_sec <= x_sec:
+                    roll_events += 1
+            if roll_events > 0:
+                roll_comm = roll_events * (qty * 2.0 * commission_per_side)
+                roll_slip = roll_events * (qty * tick_size * point_mult)
+                roll_cost = roll_comm + roll_slip
+                total_roll_events += roll_events
+                total_roll_friction_usd += roll_cost
+                total_commission += roll_comm
+                total_slippage += roll_slip
 
         gross_pnl = realized_points * qty * point_mult
         comm_cost = qty * 2.0 * commission_per_side
-        slip_cost = slip_applied_lots * slippage_points * point_mult
-        net_pnl = round(gross_pnl - comm_cost, 2)
+        slip_cost = slip_applied_lots * slippage_points * point_mult + entry_slip_cost
+        net_pnl = round(gross_pnl - comm_cost - roll_cost, 2)
 
         total_commission += comm_cost
         total_slippage += slip_cost
-        equity = round(max(1000.0, equity + net_pnl), 2)
+        equity = round(max(0.0, equity + net_pnl), 2)
+
+        if trade_meta.get("collision", False):
+            intra_bar_collisions_count += 1
+        if trade_meta.get("penetration_fill", False):
+            penetration_fills_count += 1
+        if trade_meta.get("margin_liquidation", False):
+            margin_liquidations_count += 1
 
         if is_v10 or is_v2_or_v3 or is_v99:
             if net_pnl >= 30.0:
@@ -1849,7 +2180,6 @@ def run_single_strategy_backtest(
 
         next_i = min(n, exit_idx + cooldown)
         equity_curve[i:next_i] = equity
-        exit_ts = timestamps[exit_idx]
 
         trades.append({
             "trade_id": len(trades) + 1,
@@ -1872,15 +2202,46 @@ def run_single_strategy_backtest(
             "exit_reason": exit_reason,
             "points": round(realized_points, 2),
             "commission": round(comm_cost, 2),
+            "roll_cost": round(roll_cost, 2),
+            "roll_events": roll_events,
             "pnl": net_pnl,
-            "equity_after": equity
+            "equity_after": equity,
+            "is_collision": trade_meta.get("collision", False),
+            "is_penetration_fill": trade_meta.get("penetration_fill", False),
+            "is_margin_liquidation": trade_meta.get("margin_liquidation", False)
         })
+
+        # 實戰防盲點 5：若帳戶跌破 $1,000 最低保證金線，觸發強制爆倉並終止後續交易
+        if equity <= 1000.0:
+            equity_curve[next_i:] = equity
+            break
 
         i = next_i
 
     equity_curve[i:] = equity
+    blind_spot_stats = {
+        "limit_penetration_fill": limit_penetration_fill,
+        "enable_roll_friction": enable_roll_friction,
+        "check_margin_liquidation": check_margin_liquidation,
+        "total_roll_events": total_roll_events,
+        "total_roll_friction_usd": round(total_roll_friction_usd, 2),
+        "intra_bar_collisions_count": intra_bar_collisions_count,
+        "penetration_fills_count": penetration_fills_count,
+        "margin_liquidations_count": margin_liquidations_count,
+        "margin_call_triggered": (margin_liquidations_count > 0 or equity <= 1000.0),
+        "oos_ratio": oos_ratio
+    }
     return _compile_backtest_metrics(
-        variant, initial_capital, equity, equity_curve, timestamps, trades, total_commission, total_slippage
+        variant=variant,
+        initial_capital=initial_capital,
+        equity=equity,
+        equity_curve=equity_curve,
+        timestamps=timestamps,
+        trades=trades,
+        total_commission=total_commission,
+        total_slippage=total_slippage,
+        oos_ratio=oos_ratio,
+        blind_spot_stats=blind_spot_stats
     )
 
 
@@ -1960,7 +2321,12 @@ def run_multi_strategy_backtest_api(payload: Dict[str, Any]) -> Dict[str, Any]:
         )),
         "max_contracts_cap": int(payload.get("max_contracts_cap", 12)),
         "risk_multiplier": float(payload.get("risk_multiplier", 1.0)),
-        "strict_realistic_mode": bool(payload.get("strict_realistic_mode", True))
+        "strict_realistic_mode": bool(payload.get("strict_realistic_mode", True)),
+        "limit_penetration_fill": bool(payload.get("limit_penetration_fill", True)),
+        "enable_roll_friction": bool(payload.get("enable_roll_friction", True)),
+        "check_margin_liquidation": bool(payload.get("check_margin_liquidation", True)),
+        "oos_ratio": float(payload.get("oos_ratio", 0.30)),
+        "entry_slippage_points": float(payload.get("entry_slippage_points", 0.25))
     }
 
     data_source_label = "🟡 高擬真合成數據 (Synthetic CME Globex)"
@@ -2210,6 +2576,10 @@ def export_backtest_to_gdrive() -> Dict[str, Any]:
         ann_map = {str(a["year"]): a for a in ann_list}
         r_attr = s_data.get("rule_attribution", {})
         s_attr = s_data.get("session_analysis", {})
+        oos = m.get("out_of_sample", {})
+        bs = m.get("blind_spots", {})
+        oos_rating = oos.get("rating", "--")
+        oos_retention = oos.get("sharpe_retention_pct", 0)
 
         rows_html += f"""
         <tr>
@@ -2220,6 +2590,8 @@ def export_backtest_to_gdrive() -> Dict[str, Any]:
             <td>{m['cagr_pct']:.2f}%</td>
             <td style="color:#dc2626;">-{m['max_drawdown_pct']:.2f}% (${m['max_drawdown_usd']:,.0f})</td>
             <td>{m['sharpe_ratio']:.2f} / {m['sortino_ratio']:.2f}</td>
+            <td><strong>{oos.get('sharpe_ratio', 0):.2f}</strong> (留存 {oos_retention:.0f}%)<br><small style="color:#475569;">{oos_rating}</small></td>
+            <td>碰撞 {bs.get('collision_count', 0)} 次 / 穿透 {bs.get('penetration_fills', 0)} 筆<br><small style="color:#64748b;">轉倉 {bs.get('roll_count', 0)} 次 (-${bs.get('roll_friction_cost_usd', 0):.2f})</small></td>
             <td>{m['calmar_ratio']:.2f}</td>
             <td>{m['win_rate_pct']:.1f}% ({m['total_trades']} 筆)</td>
             <td>{m['profit_factor']:.2f}</td>
@@ -2291,8 +2663,29 @@ def export_backtest_to_gdrive() -> Dict[str, Any]:
             </tr>
             """
 
+        is_m = m.get("in_sample", {})
         details_html += f"""
         <h2 style='margin-top:36px; color:#0f172a; border-bottom:2px solid #2563eb; padding-bottom:6px;'>📈 策略深度剖析：{s_name}</h2>
+        <div style='background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:12px; margin-top:12px; margin-bottom:16px;'>
+            <div style='font-size:14px; font-weight:bold; color:#1e293b; margin-bottom:8px;'>🔬 實戰五大防盲點機制與樣本外 (OOS 30%) 過擬合審計</div>
+            <div style='display:grid; grid-template-columns:1fr 1fr; gap:16px; font-size:12px; line-height:1.7;'>
+                <div>
+                    <strong>📊 樣本外測試 (Out-of-Sample 30% 盲測)：</strong><br>
+                    • 樣本內 (IS 70%) Sharpe: <strong>{is_m.get('sharpe_ratio', 0):.2f}</strong> (CAGR: {is_m.get('cagr_pct', 0):.2f}%)<br>
+                    • 樣本外 (OOS 30%) Sharpe: <strong>{oos.get('sharpe_ratio', 0):.2f}</strong> (CAGR: {oos.get('cagr_pct', 0):.2f}%)<br>
+                    • Sharpe 留存率: <strong>{oos_retention:.1f}%</strong> ｜ 退化比率: <strong>{oos.get('degradation_ratio', 0):.2f}</strong><br>
+                    • 綜合防過擬合審計評級: <strong>{oos_rating}</strong>
+                </div>
+                <div>
+                    <strong>🛡️ 實戰摩擦與微觀執行審查：</strong><br>
+                    • 同柱碰撞最劣判定 (SL First): <strong>{bs.get('collision_count', 0)} 次</strong> (消除偷看TP幻想)<br>
+                    • 限價單穿透 1 Tick 成交: <strong>{bs.get('penetration_fills', 0)} 筆</strong> (杜絕排隊不成交)<br>
+                    • CME 季度轉倉扣減點差: <strong>{bs.get('roll_count', 0)} 次</strong> (-${bs.get('roll_friction_cost_usd', 0):.2f})<br>
+                    • 盤中維持保證金爆倉強平: <strong>{bs.get('margin_liquidations', 0)} 次</strong><br>
+                    • 市價預扣開倉滑價: <strong>{m.get('entry_slippage_points', 0.25)} pt</strong>
+                </div>
+            </div>
+        </div>
         <h3 style='margin-top:16px; color:#1e293b;'>🗓️ 月度報酬率熱力圖 (Monthly Return Heatmap %)</h3>
         <table>
             <thead>
@@ -2371,7 +2764,7 @@ tr:nth-child(even) {{ background: #f8fafc; }}
     <strong>回測區間：</strong>{cfg.get('start_date')} 至 {cfg.get('end_date')}<br>
     <strong>IBKR 資金參數：</strong>初始資金 ${cfg.get('initial_capital', 30000):,.2f} USD ｜ 單邊佣金 ${cfg.get('commission_per_side', 0.62):.2f} ｜ 滑價 {cfg.get('slippage_points', 0.25)} pt ｜ 生成時間：{data.get('generated_at')}
 </div>
-<h2 style="margin-top:10px;">🏆 多策略核心績效指標比較</h2>
+<h2 style="margin-top:10px;">🏆 多策略核心績效指標比較 (含 5 大實戰防盲點與樣本外過擬合審計)</h2>
 <table>
     <thead>
         <tr>
@@ -2382,6 +2775,8 @@ tr:nth-child(even) {{ background: #f8fafc; }}
             <th>年化 CAGR</th>
             <th>最大回撤 (MDD)</th>
             <th>Sharpe / Sortino</th>
+            <th>樣本外 OOS (30% 盲測)</th>
+            <th>防盲點 (碰撞 / 穿透 / 轉倉)</th>
             <th>Calmar</th>
             <th>勝率 (總筆數)</th>
             <th>獲利因子 (PF)</th>

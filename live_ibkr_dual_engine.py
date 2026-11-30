@@ -64,6 +64,10 @@ try:
     from strategies.defense_champion_v9_9.strategy import StrategyEngineV99
 except ImportError:
     StrategyEngineV99 = StrategyEngineV93
+try:
+    from strategies.defense_champion_v11_0.strategy import StrategyEngineV11
+except ImportError:
+    StrategyEngineV11 = None
 StrategyEngineV91 = StrategyEngineV93
 StrategyEngineV43 = StrategyEngineV93
 StrategyEngineV5 = StrategyEngineV93
@@ -78,6 +82,7 @@ CONTROL_FILE = os.path.join(CURRENT_DIR, "trade_control.json")
 
 CONFIG_V93 = os.path.join(CURRENT_DIR, "strategies", "defense_champion_v9_3", "config.json")
 CONFIG_V99 = os.path.join(CURRENT_DIR, "strategies", "defense_champion_v9_9", "config.json") if os.path.exists(os.path.join(CURRENT_DIR, "strategies", "defense_champion_v9_9", "config.json")) else CONFIG_V93
+CONFIG_V11 = os.path.join(CURRENT_DIR, "strategies", "defense_champion_v11_0", "v11_0_official_config.json")
 CONFIG_V91 = CONFIG_V93
 CONFIG_V43 = CONFIG_V93
 CONFIG_V50 = CONFIG_V93
@@ -356,6 +361,17 @@ class LiveIBKRDualEngine:
 
     def __init__(self, check_interval_sec: float = 2.0):
         self.interval = check_interval_sec
+        self.strategy_version = os.getenv("STRATEGY_VERSION", "v11.0").lower()
+
+        # V11.0 正式定版策略引擎實例 (高能真複利 ＋ 5M 原價限價微結構 ＋ 自動轉 ES)
+        try:
+            self.engine_v11_mes = StrategyEngineV11(CONFIG_V11, symbol="MES") if StrategyEngineV11 and os.path.exists(CONFIG_V11) else None
+            self.engine_v11_mnq = StrategyEngineV11(CONFIG_V11, symbol="MNQ") if StrategyEngineV11 and os.path.exists(CONFIG_V11) else None
+        except Exception as e:
+            logger.warning(f"初始化 V11.0 引擎警告: {e}")
+            self.engine_v11_mes = None
+            self.engine_v11_mnq = None
+
         # 旗艦 V9.3 策略引擎實例 (MES 享有 60% 優先池，MNQ 享有 40% 防飢餓池)
         self.engine_v93_mes = StrategyEngineV93(CONFIG_V93, symbol="MES")
         self.engine_v93_mnq = StrategyEngineV93(CONFIG_V93, symbol="MNQ")
@@ -409,6 +425,12 @@ class LiveIBKRDualEngine:
         self.bid_mnq: float = 0.0
         self.ask_mnq: float = 0.0
 
+        # V11.0 大標普 (ES) 合約對象 (滿 10 口 MES 自動換 1 口 ES 大合約)
+        self.contract_es: Optional[Any] = None
+        self.symbol_es: str = "ES (等待確認)"
+        self.ticker_es: Optional[Any] = None
+        self.price_es: float = 0.0
+
         # 即時帳戶資金數據（由 IBKR 實時同步）
         self.net_liquidation = 0.0
         self.cash_balance = 0.0
@@ -421,8 +443,9 @@ class LiveIBKRDualEngine:
         self.futures_pnl_usd = 0.0
         self.futures_pnl_hkd = 0.0
 
-        # 資金池 (6:4 比例)
+        # 資金池與真複利高點追蹤 (Drawdown Throttle)
         self.equity_usd_total = 0.0
+        self.peak_equity_usd = 0.0
         self.pool_v43_usd = 0.0
         self.pool_v50_usd = 0.0
 
@@ -476,6 +499,18 @@ class LiveIBKRDualEngine:
         self.report_scheduler = ReportScheduler()
         self.report_scheduler.start()
         self.last_snapshot_time = 0.0
+
+    @property
+    def active_engine_mes(self):
+        if getattr(self, "strategy_version", "").startswith("v11") and getattr(self, "engine_v11_mes", None):
+            return self.engine_v11_mes
+        return getattr(self, "engine_v99_mes", None) or getattr(self, "engine_v93_mes", None)
+
+    @property
+    def active_engine_mnq(self):
+        if getattr(self, "strategy_version", "").startswith("v11") and getattr(self, "engine_v11_mnq", None):
+            return self.engine_v11_mnq
+        return getattr(self, "engine_v99_mnq", None) or getattr(self, "engine_v93_mnq", None)
 
     def _handle_competing_session_detected(self, error_code: int, error_string: str):
         """處理 IBKR 搶線異常 (10197 或 162)：主動安全暫停策略開倉、更新狀態檔案並發送 Telegram 警報"""
@@ -1192,6 +1227,27 @@ class LiveIBKRDualEngine:
         except Exception as e:
             logger.error(f"[!] 鎖定 MNQ 合約異常: {e}")
 
+        # 3. 鎖定 CME ES 大標普合約 (V11.0 滿 10 口 MES 自動換 1 口 ES 大合約)
+        try:
+            self.contract_es = Future(
+                conId=515416632,
+                symbol="ES",
+                lastTradeDateOrContractMonth="20261218",
+                multiplier="50",
+                exchange="CME",
+                currency="USD",
+                localSymbol="ESZ6",
+                tradingClass="ES"
+            )
+            self.symbol_es = self.contract_es.localSymbol or "ESZ6"
+            logger.info(f"[✓] 成功鎖定 V11.0 ES 標的: CME {self.symbol_es} (ConId: {self.contract_es.conId})")
+            try:
+                self.ticker_es = self.ib.reqMktData(self.contract_es, '', False, False)
+            except Exception as me:
+                logger.warning(f"訂閱 ES 行情報價警告: {me}")
+        except Exception as e:
+            logger.error(f"[!] 鎖定 ES 合約異常: {e}")
+
         self.ib.sleep(1.0)
 
     def sync_account_and_market(self):
@@ -1303,6 +1359,8 @@ class LiveIBKRDualEngine:
             usd_rate = self.usd_hkd_rate if self.currency == "HKD" else 1.0
             if self.net_liquidation > 0:
                 self.equity_usd_total = self.net_liquidation / usd_rate
+                if self.equity_usd_total > getattr(self, "peak_equity_usd", 0.0):
+                    self.peak_equity_usd = self.equity_usd_total
                 self.pool_v43_usd = self.equity_usd_total * 0.60
                 self.pool_v50_usd = self.equity_usd_total * 0.40
             else:
@@ -1357,7 +1415,17 @@ class LiveIBKRDualEngine:
             if self.ticker_mnq.ask and not math.isnan(self.ticker_mnq.ask):
                 self.ask_mnq = round(float(self.ticker_mnq.ask), 2)
 
-        # 4. 同步當前報價數據流狀態 (優先保留 10197 工作階段衝突警告，直到新報價到達或逾時清除)
+        # 4. ES 最新市價 (V11.0 大標普)
+        if getattr(self, "ticker_es", None):
+            p = self.ticker_es.marketPrice()
+            if p and not math.isnan(p) and p > 0:
+                self.price_es = round(float(p), 2)
+            elif self.ticker_es.last and not math.isnan(self.ticker_es.last) and self.ticker_es.last > 0:
+                self.price_es = round(float(self.ticker_es.last), 2)
+            elif self.ticker_es.close and not math.isnan(self.ticker_es.close) and self.ticker_es.close > 0:
+                self.price_es = round(float(self.ticker_es.close), 2)
+
+        # 5. 同步當前報價數據流狀態 (優先保留 10197 工作階段衝突警告，直到新報價到達或逾時清除)
         quote_sig = (
             float(getattr(self, "price_mes", 0.0) or 0.0),
             float(getattr(self, "bid_mes", 0.0) or 0.0),
@@ -1399,9 +1467,9 @@ class LiveIBKRDualEngine:
                     continue
 
                 pos_direction = "LONG" if p.position > 0 else "SHORT"
-                if sym in ("MES", "MNQ"):
+                if sym in ("MES", "MNQ", "ES"):
                     snap = self._build_position_snapshot(sym, qty, pos_direction, p.avgCost)
-                    if sym == "MES":
+                    if sym in ("MES", "ES"):
                         pos_v43 = snap
                     else:
                         pos_v50 = snap
@@ -1413,18 +1481,28 @@ class LiveIBKRDualEngine:
     def _build_position_snapshot(self, sym: str, qty: int, pos_direction: str, avg_cost: float) -> Dict[str, Any]:
         """建立單標的即時持倉快照，並同時輸出 USD 與 HKD 浮動損益。"""
         is_mnq = sym == "MNQ"
-        multiplier = 2.0 if is_mnq else 5.0
+        is_es = sym == "ES"
+        multiplier = 50.0 if is_es else (2.0 if is_mnq else 5.0)
         entry_p = round(float(avg_cost / multiplier), 2)
-        market_p = self.price_mnq if is_mnq else self.price_mes
+        if is_es:
+            market_p = self.price_es if getattr(self, "price_es", 0.0) > 0 else (self.price_mes if getattr(self, "price_mes", 0.0) > 0 else entry_p)
+        elif is_mnq:
+            market_p = self.price_mnq
+        else:
+            market_p = self.price_mes
         cur_p = market_p if market_p > 0 else entry_p
         pts = (cur_p - entry_p) if pos_direction == "LONG" else (entry_p - cur_p)
         u_pnl_usd = round(pts * qty * multiplier, 2)
         u_pnl_hkd = round(u_pnl_usd * self.usd_hkd_rate, 2)
-        engine = self.engine_v91_mnq if is_mnq else self.engine_v91_mes
-        c_a, c_b, c_c = engine.calculate_tranches(qty)
-        contract_label = self.symbol_mnq if is_mnq else self.symbol_mes
+        engine = self.active_engine_mnq if is_mnq else self.active_engine_mes
+        if hasattr(engine, "calculate_tranches"):
+            c_a, c_b, c_c = engine.calculate_tranches(qty)
+        else:
+            c_a, c_b, c_c = (0, 0, qty)
+        contract_label = self.symbol_es if is_es else (self.symbol_mnq if is_mnq else self.symbol_mes)
+        strat_ver = getattr(self, "strategy_version", "v11.0")
         return {
-            "strategy": "v9.1",
+            "strategy": strat_ver,
             "symbol": sym,
             "position_id": f"POS_{contract_label}",
             "direction": pos_direction,
@@ -1453,7 +1531,7 @@ class LiveIBKRDualEngine:
             open_trades = self.ib.openTrades()
             for t in open_trades:
                 sym = t.contract.symbol
-                if sym not in ("MES", "MNQ"):
+                if sym not in ("MES", "MNQ", "ES"):
                     continue
                 oid = int(getattr(t.order, "orderId", 0) or 0)
                 perm_id = int(getattr(t.order, "permId", 0) or 0)
@@ -1488,7 +1566,7 @@ class LiveIBKRDualEngine:
                     "status": status_str
                 }
 
-                if sym == "MES":
+                if sym in ("MES", "ES"):
                     orders_v43.append(item)
                 else:
                     orders_v50.append(item)
@@ -1509,7 +1587,7 @@ class LiveIBKRDualEngine:
             fills = self.ib.fills()
             for f in reversed(fills):
                 sym = f.contract.symbol
-                if sym not in ("MES", "MNQ"):
+                if sym not in ("MES", "MNQ", "ES"):
                     continue
 
                 direction = "LONG" if f.execution.side == "BOT" else "SHORT"
@@ -1544,7 +1622,7 @@ class LiveIBKRDualEngine:
                     "is_live": True
                 }
 
-                if sym == "MES":
+                if sym in ("MES", "ES"):
                     trades_v43.append(item)
                 elif sym == "MNQ":
                     trades_v50.append(item)
@@ -1713,8 +1791,15 @@ class LiveIBKRDualEngine:
             self._last_1h_eval_bar_ts[symbol] = bar_ts_1h
 
             engine_inst.pending_limit_order = None
+            eval_kwargs = {
+                "rolling_sortino": 0.5,
+                "consecutive_losses": consec_losses,
+            }
+            if hasattr(engine_inst, "determine_sizing") and "peak_equity" in getattr(engine_inst.evaluate_bar, "__code__", object()).co_varnames:
+                eval_kwargs["peak_equity"] = getattr(self, "peak_equity_usd", None)
+
             sig_1h, pending_1h = engine_inst.evaluate_bar(
-                idx_1h, df_1h, pool_usd, 0.5, consecutive_losses=consec_losses
+                idx_1h, df_1h, pool_usd, **eval_kwargs
             )
             target_sig = sig_1h or (pending_1h.signal if pending_1h else None)
 
@@ -1741,6 +1826,12 @@ class LiveIBKRDualEngine:
                     "split_lots": target_sig.split_lots,
                     "armed_ts": now_ts,
                     "expiry_ts": now_ts + 3600.0,
+                    "routed_contracts": getattr(target_sig, "routed_contracts", None),
+                    "throttle_mult": getattr(target_sig, "throttle_mult", 1.0),
+                    "order_type": getattr(target_sig, "order_type", "LIMIT"),
+                    "timeout_seconds": getattr(target_sig, "timeout_seconds", 300),
+                    "runner_price": getattr(target_sig, "runner_price", None),
+                    "order_placed": False,
                 }
                 if not hasattr(self, "armed_setup"):
                     self.armed_setup = {}
@@ -1883,81 +1974,89 @@ class LiveIBKRDualEngine:
         if qty <= 0:
             return
 
-        # -------------------------------------------------------------
-        # 1. 美股黃金窗口 (22:30–04:00 HKT) vs 其他時段 (暫停歐盤/尾盤重倉，注碼強制減半)
-        # -------------------------------------------------------------
-        try:
-            hkt_now = datetime.now(ZoneInfo("Asia/Hong_Kong"))
-        except Exception:
-            hkt_now = datetime.now()
+        is_v11 = getattr(self, "strategy_version", "").startswith("v11")
 
-        if getattr(self, "_force_golden_window", None) is not None:
-            is_golden_window = bool(self._force_golden_window)
+        if is_v11:
+            # V11.0 模式：具備 1.2% 真複利注碼、回撤減速閥與 60 口微型合約封頂保護，
+            # 保持策略定版注碼，黃金窗口已有 7.0 點 (MES) 緊密止損保證
+            pass
         else:
-            hm_hkt = hkt_now.hour * 60 + hkt_now.minute
-            is_golden_window = (hm_hkt >= 1350 or hm_hkt < 240)
+            # -------------------------------------------------------------
+            # 1. 美股黃金窗口 (22:30–04:00 HKT) vs 其他時段 (暫停歐盤/尾盤重倉，注碼強制減半)
+            # -------------------------------------------------------------
+            try:
+                hkt_now = datetime.now(ZoneInfo("Asia/Hong_Kong"))
+            except Exception:
+                hkt_now = datetime.now()
 
-        if not is_golden_window:
-            if qty > 1:
-                halved_qty = max(1, qty // 2)
-                logger.info(
-                    f"🛡️ [非黃金窗口注碼減半] {symbol} 當前 HKT 時間 {hkt_now.strftime('%H:%M:%S')} 處於非黃金窗口 (暫停歐盤/尾盤重倉)，"
-                    f"注碼限制減半: {qty} 口 -> {halved_qty} 口"
-                )
-                qty = halved_qty
+            if getattr(self, "_force_golden_window", None) is not None:
+                is_golden_window = bool(self._force_golden_window)
+            else:
+                hm_hkt = hkt_now.hour * 60 + hkt_now.minute
+                is_golden_window = (hm_hkt >= 1350 or hm_hkt < 240)
+
+            if not is_golden_window:
+                if qty > 1:
+                    halved_qty = max(1, qty // 2)
+                    logger.info(
+                        f"🛡️ [非黃金窗口注碼減半] {symbol} 當前 HKT 時間 {hkt_now.strftime('%H:%M:%S')} 處於非黃金窗口 (暫停歐盤/尾盤重倉)，"
+                        f"注碼限制減半: {qty} 口 -> {halved_qty} 口"
+                    )
+                    qty = halved_qty
+                else:
+                    logger.info(
+                        f"🛡️ [非黃金窗口注碼限制] {symbol} 當前 HKT 時間 {hkt_now.strftime('%H:%M:%S')} 處於非黃金窗口，維持基礎注碼 1 口"
+                    )
             else:
                 logger.info(
-                    f"🛡️ [非黃金窗口注碼限制] {symbol} 當前 HKT 時間 {hkt_now.strftime('%H:%M:%S')} 處於非黃金窗口，維持基礎注碼 1 口"
+                    f"🔥 [美股黃金窗口集中火力] {symbol} 當前 HKT 時間 {hkt_now.strftime('%H:%M:%S')} 處於美股黃金窗口 (22:30–04:00 HKT)，"
+                    f"常規全額注碼: {qty} 口"
                 )
-        else:
-            logger.info(
-                f"🔥 [美股黃金窗口集中火力] {symbol} 當前 HKT 時間 {hkt_now.strftime('%H:%M:%S')} 處於美股黃金窗口 (22:30–04:00 HKT)，"
-                f"常規全額注碼: {qty} 口"
-            )
 
-        # -------------------------------------------------------------
-        # 2. 連輸風控動態階梯注碼 (連輸3次減半注碼，連輸5次限制1張，止盈則重算)
-        # -------------------------------------------------------------
-        consec_losses = getattr(self, "_consecutive_losses_today", 0)
-        if consec_losses >= 5:
-            if qty > 1:
-                logger.warning(
-                    f"⚠️ [連輸5次強制限1張] {symbol} 今日連輸 {consec_losses} 次 (>=5)，注碼強制限制為 1 張 (原 {qty} 口 -> 1 口)"
-                )
-                qty = 1
-            else:
-                logger.info(f"⚠️ [連輸5次限制] {symbol} 今日連輸 {consec_losses} 次 (>=5)，維持注碼 1 口")
-        elif consec_losses >= 3:
-            if qty > 1:
-                halved_loss_qty = max(1, qty // 2)
-                logger.warning(
-                    f"⚠️ [連輸3次注碼減半] {symbol} 今日連輸 {consec_losses} 次 (>=3)，注碼強制減半 (原 {qty} 口 -> {halved_loss_qty} 口)"
-                )
-                qty = halved_loss_qty
+            # -------------------------------------------------------------
+            # 2. 連輸風控動態階梯注碼 (連輸3次減半注碼，連輸5次限制1張，止盈則重算)
+            # -------------------------------------------------------------
+            consec_losses = getattr(self, "_consecutive_losses_today", 0)
+            if consec_losses >= 5:
+                if qty > 1:
+                    logger.warning(
+                        f"⚠️ [連輸5次強制限1張] {symbol} 今日連輸 {consec_losses} 次 (>=5)，注碼強制限制為 1 張 (原 {qty} 口 -> 1 口)"
+                    )
+                    qty = 1
+                else:
+                    logger.info(f"⚠️ [連輸5次限制] {symbol} 今日連輸 {consec_losses} 次 (>=5)，維持注碼 1 口")
+            elif consec_losses >= 3:
+                if qty > 1:
+                    halved_loss_qty = max(1, qty // 2)
+                    logger.warning(
+                        f"⚠️ [連輸3次注碼減半] {symbol} 今日連輸 {consec_losses} 次 (>=3)，注碼強制減半 (原 {qty} 口 -> {halved_loss_qty} 口)"
+                    )
+                    qty = halved_loss_qty
 
-        # -------------------------------------------------------------
-        # 3. 美盤開市頭 15 分鐘 (09:30–09:45 ET) 避震保護：強制限制下注為 1 張
-        # -------------------------------------------------------------
-        try:
-            et_now = datetime.now(ZoneInfo("America/New_York"))
-        except Exception:
-            et_now = datetime.now()
-        cur_et_time = et_now.time()
-        if dt_time(9, 30) <= cur_et_time < dt_time(9, 45):
-            if qty > 1:
-                logger.info(f"🛡️ [美盤開市避震落注限制] {symbol} 開市頭 15 分鐘落注限 1 張 (原 {qty} 口已限制為 1 口)")
-                qty = 1
+            # -------------------------------------------------------------
+            # 3. 美盤開市頭 15 分鐘 (09:30–09:45 ET) 避震保護：強制限制下注為 1 張
+            # -------------------------------------------------------------
+            try:
+                et_now = datetime.now(ZoneInfo("America/New_York"))
+            except Exception:
+                et_now = datetime.now()
+            cur_et_time = et_now.time()
+            if dt_time(9, 30) <= cur_et_time < dt_time(9, 45):
+                if qty > 1:
+                    logger.info(f"🛡️ [美盤開市避震落注限制] {symbol} 開市頭 15 分鐘落注限 1 張 (原 {qty} 口已限制為 1 口)")
+                    qty = 1
 
         signal.contracts = qty
         if qty == 1:
             signal.split_lots = (0, 1, 0)
         else:
             engine_inst = (
-                getattr(self, "engine_v99_mes", None) or getattr(self, "engine_v93_mes", None)
-                if symbol == "MES"
-                else getattr(self, "engine_v99_mnq", None) or getattr(self, "engine_v93_mnq", None)
+                getattr(self, "engine_v11_mes", None) if (is_v11 and symbol == "MES")
+                else (getattr(self, "engine_v11_mnq", None) if (is_v11 and symbol == "MNQ")
+                      else (getattr(self, "engine_v99_mes", None) or getattr(self, "engine_v93_mes", None) if symbol == "MES"
+                            else getattr(self, "engine_v99_mnq", None) or getattr(self, "engine_v93_mnq", None)))
             )
-            signal.split_lots = engine_inst.calculate_tranches(qty)
+            signal.split_lots = engine_inst.calculate_tranches(qty) if engine_inst else (0, 0, qty)
 
         entry_p = self._round_to_tick(signal.entry_price, 0.25)
         raw_sl_p = self._round_to_tick(signal.sl_price, 0.25)
@@ -1980,99 +2079,120 @@ class LiveIBKRDualEngine:
         raw_runner = getattr(signal, "runner_price", None)
         runner_p = self._round_to_tick(raw_runner if raw_runner is not None else runner_calc, 0.25)
 
-        engine_inst = self.engine_v93_mes if symbol == "MES" else self.engine_v93_mnq
-        cnt_a, cnt_b, cnt_c = getattr(signal, "split_lots", None) or engine_inst.calculate_tranches(qty)
-        if cnt_a + cnt_b + cnt_c != qty:
-            cnt_a, cnt_b, cnt_c = engine_inst.calculate_tranches(qty)
-
-        rule_code = getattr(signal, "rule_code", None)
-        if rule_code == "R1":
-            rule_desc = "規則 1：順勢波 3 回踩"
-        elif rule_code == "R2":
-            rule_desc = "規則 2：箱體邊界反彈 (頂1口)"
-        elif rule_code == "R3":
-            rule_desc = "規則 3：假突破反轉 (頂1口)"
+        if is_v11:
+            rule_desc = "V11.0 純淨 R2 箱體反彈 (5M 原價限價＋真複利)"
         else:
-            if symbol == "MNQ":
+            rule_code = getattr(signal, "rule_code", None)
+            if rule_code == "R1":
+                rule_desc = "規則 1：順勢波 3 回踩"
+            elif rule_code == "R2":
                 rule_desc = "規則 2：箱體邊界反彈 (頂1口)"
-            elif signal.direction == Direction.SHORT:
+            elif rule_code == "R3":
                 rule_desc = "規則 3：假突破反轉 (頂1口)"
             else:
-                rule_desc = "規則 1：順勢波 3 回踩"
-
-        if hasattr(self, "_active_trade_meta"):
-            self._active_trade_meta[symbol] = {
-                "direction": "LONG" if signal.direction == Direction.LONG else "SHORT",
-                "entry": entry_p,
-                "init_sl": sl_p,
-                "current_sl": sl_p,
-                "sl_dist": max(min_sl_dist, abs(entry_p - sl_p)),
-                "tp1": tp1_p,
-                "tp2": tp2_p,
-                "runner": runner_p,
-                "be_active": False,
-                "trailing_active": False,
-                "opened_at": time.time(),
-                "rule_desc": rule_desc,
-                "be_buf": 0.25 if symbol == "MES" else 1.0,
-            }
-
-        prefix = f"V93_{symbol}"
-        logger.info(
-            f"🚀 [{prefix} 旗艦開火] 送出 {symbol} 分梯獨立 Bracket ({rule_desc}): {direction_action} {qty} 口 @ LMT {entry_p:.2f} | "
-            f"止蝕: {sl_p:.2f} (統一基準) | TP1(1.55R): {tp1_p:.2f} ({cnt_a}口) | TP2(3.10R): {tp2_p:.2f} ({cnt_b}口) | Runner(5.50R): {runner_p:.2f} ({cnt_c}口)"
-        )
-
-        tranche_specs = []
-        if qty == 1:
-            tranche_specs.append((1, tp2_p, "TP2"))
-        else:
-            if cnt_a > 0:
-                tranche_specs.append((int(cnt_a), tp1_p, "TP1"))
-            if cnt_b > 0:
-                tranche_specs.append((int(cnt_b), tp2_p, "TP2"))
-            if cnt_c > 0:
-                tranche_specs.append((int(cnt_c), runner_p, "RUNNER"))
-
-        parent_ids = []
-        for t_qty, t_tp, t_tag in tranche_specs:
-            bracket_orders = self._build_single_bracket(
-                direction_action=direction_action,
-                exit_action=exit_action,
-                qty=t_qty,
-                entry_p=entry_p,
-                sl_p=sl_p,
-                tp_p=t_tp,
-                order_ref_prefix=prefix,
-                tp_tag=t_tag
-            )
-            parent_o, sl_o, tp_o = bracket_orders[0], bracket_orders[1], bracket_orders[2]
-            parent_ids.append(parent_o.orderId)
-
-            # 記錄訂單元數據供成交通報與維度分析使用
-            if hasattr(self, "_order_rules"):
-                self._order_rules[parent_o.orderId] = rule_desc
-                self._order_rules[sl_o.orderId] = rule_desc
-                self._order_rules[tp_o.orderId] = rule_desc
-
-            if hasattr(self, "_order_kinds"):
-                self._order_kinds[parent_o.orderId] = "ENTRY"
-                self._order_kinds[sl_o.orderId] = "EXIT"
-                self._order_kinds[tp_o.orderId] = "EXIT"
-
-            if hasattr(self, "_order_exit_reasons"):
-                self._order_exit_reasons[sl_o.orderId] = "🛑 原生止損 (Stop Loss)"
-                if t_tag == "TP1":
-                    self._order_exit_reasons[tp_o.orderId] = "🎯 第一止盈 (TP1 1.55R)"
-                elif t_tag == "RUNNER":
-                    self._order_exit_reasons[tp_o.orderId] = "🚀 趨勢奔馳 (Runner 5.50R)"
+                if symbol == "MNQ":
+                    rule_desc = "規則 2：箱體邊界反彈 (頂1口)"
+                elif signal.direction == Direction.SHORT:
+                    rule_desc = "規則 3：假突破反轉 (頂1口)"
                 else:
-                    self._order_exit_reasons[tp_o.orderId] = "🎯 第二止盈 (TP2 3.10R)"
+                    rule_desc = "規則 1：順勢波 3 回踩"
 
-            for o in bracket_orders:
-                self.ib.placeOrder(target_contract, o)
+        routed = getattr(signal, "routed_contracts", None) or {symbol: qty}
+        targets_to_place = []
+        if is_v11 and symbol == "MES" and routed.get("ES", 0) > 0 and self.contract_es:
+            targets_to_place.append(("ES", self.contract_es, routed["ES"], "V11_ES"))
+            if routed.get("MES", 0) > 0:
+                targets_to_place.append(("MES", self.contract_mes, routed["MES"], "V11_MES"))
+        else:
+            prefix = f"V11_{symbol}" if is_v11 else f"V93_{symbol}"
+            targets_to_place.append((symbol, target_contract, qty, prefix))
 
-        logger.info(f"[✓] {prefix} 分梯保護實單已下發至芝商所 (ParentIds: {parent_ids})")
+        all_parent_ids = []
+        for sub_sym, sub_contract, sub_qty, sub_prefix in targets_to_place:
+            if sub_qty <= 0:
+                continue
+
+            if sub_qty == 1:
+                tranche_specs = [(1, tp2_p, "TP2")]
+            elif sub_qty == 2:
+                tranche_specs = [(1, tp1_p, "TP1"), (1, runner_p, "RUNNER")]
+            elif sub_qty == 3:
+                tranche_specs = [(1, tp1_p, "TP1"), (1, tp2_p, "TP2"), (1, runner_p, "RUNNER")]
+            else:
+                if is_v11:
+                    from strategies.defense_champion_v11_0.v11_0_official_live import split_dynamic_tranches
+                    ca, cb, cc = split_dynamic_tranches(sub_qty)
+                else:
+                    ca, cb, cc = engine_inst.calculate_tranches(sub_qty)
+                tranche_specs = []
+                if ca > 0: tranche_specs.append((int(ca), tp1_p, "TP1"))
+                if cb > 0: tranche_specs.append((int(cb), tp2_p, "TP2"))
+                if cc > 0: tranche_specs.append((int(cc), runner_p, "RUNNER"))
+
+            be_buf = 0.75 if (is_v11 and sub_sym in ("MES", "ES")) else (0.25 if sub_sym == "MES" else 1.0)
+            if hasattr(self, "_active_trade_meta"):
+                self._active_trade_meta[sub_sym] = {
+                    "direction": "LONG" if signal.direction == Direction.LONG else "SHORT",
+                    "entry": entry_p,
+                    "init_sl": sl_p,
+                    "current_sl": sl_p,
+                    "sl_dist": max(min_sl_dist, abs(entry_p - sl_p)),
+                    "tp1": tp1_p,
+                    "tp2": tp2_p,
+                    "runner": runner_p,
+                    "be_active": False,
+                    "trailing_active": False,
+                    "opened_at": time.time(),
+                    "rule_desc": rule_desc,
+                    "be_buf": be_buf,
+                }
+                self._active_trade_meta[symbol] = self._active_trade_meta[sub_sym]
+
+            logger.info(
+                f"🚀 [{sub_prefix} 開火] 送出 {sub_sym} 分梯 Bracket ({rule_desc}): {direction_action} {sub_qty} 口 @ LMT {entry_p:.2f} | "
+                f"止蝕: {sl_p:.2f} | TP1: {tp1_p:.2f} | TP2: {tp2_p:.2f} | Runner: {runner_p:.2f} | 拆單: {tranche_specs}"
+            )
+
+            parent_ids = []
+            for t_qty, t_tp, t_tag in tranche_specs:
+                bracket_orders = self._build_single_bracket(
+                    direction_action=direction_action,
+                    exit_action=exit_action,
+                    qty=t_qty,
+                    entry_p=entry_p,
+                    sl_p=sl_p,
+                    tp_p=t_tp,
+                    order_ref_prefix=sub_prefix,
+                    tp_tag=t_tag
+                )
+                parent_o, sl_o, tp_o = bracket_orders[0], bracket_orders[1], bracket_orders[2]
+                parent_ids.append(parent_o.orderId)
+                all_parent_ids.append(parent_o.orderId)
+
+                # 記錄訂單元數據供成交通報與維度分析使用
+                if hasattr(self, "_order_rules"):
+                    self._order_rules[parent_o.orderId] = rule_desc
+                    self._order_rules[sl_o.orderId] = rule_desc
+                    self._order_rules[tp_o.orderId] = rule_desc
+
+                if hasattr(self, "_order_kinds"):
+                    self._order_kinds[parent_o.orderId] = "ENTRY"
+                    self._order_kinds[sl_o.orderId] = "EXIT"
+                    self._order_kinds[tp_o.orderId] = "EXIT"
+
+                if hasattr(self, "_order_exit_reasons"):
+                    self._order_exit_reasons[sl_o.orderId] = "🛑 原生止損 (Stop Loss)"
+                    if t_tag == "TP1":
+                        self._order_exit_reasons[tp_o.orderId] = "🎯 第一止盈 (TP1)"
+                    elif t_tag == "RUNNER":
+                        self._order_exit_reasons[tp_o.orderId] = "🚀 趨勢奔馳 (Runner)"
+                    else:
+                        self._order_exit_reasons[tp_o.orderId] = "🎯 第二止盈 (TP2)"
+
+                for o in bracket_orders:
+                    self.ib.placeOrder(sub_contract, o)
+
+            logger.info(f"[✓] {sub_prefix} 分梯保護實單已下發至芝商所 (ParentIds: {parent_ids})")
 
     def place_v91_bracket_order(self, symbol: str, signal: TradeSignal):
         """向下相容別名：MES/MNQ V9.1 -> V9.3 下單"""
@@ -2205,9 +2325,12 @@ class LiveIBKRDualEngine:
         pos_v43, pos_v50 = self.get_real_positions()
 
         targets = [
-            ("MES", self.contract_mes, pos_v43, self.engine_v93_mes, 4.5),
-            ("MNQ", self.contract_mnq, pos_v50, self.engine_v93_mnq, 15.0),
+            ("MES", self.contract_mes, pos_v43 if (pos_v43 and pos_v43.get("symbol") == "MES") else None, self.active_engine_mes, 4.5),
+            ("MNQ", self.contract_mnq, pos_v50 if (pos_v50 and pos_v50.get("symbol") == "MNQ") else None, self.active_engine_mnq, 15.0),
         ]
+        if getattr(self, "contract_es", None):
+            pos_es = pos_v43 if (pos_v43 and pos_v43.get("symbol") == "ES") else None
+            targets.append(("ES", self.contract_es, pos_es, self.active_engine_mes, 4.5))
 
         for symbol, contract, pos, engine_inst, fallback_atr in targets:
             if not contract:
@@ -2217,7 +2340,7 @@ class LiveIBKRDualEngine:
             qty = int(pos.get("contracts", 0)) if pos else 0
 
             # -----------------------------------------------------------------
-            # A. 空倉檢查：清理無主殘留出場單 & 超時未成交進場單 (> 15 分鐘，對齊 3 根 5m K 棒)
+            # A. 空倉檢查：清理無主殘留出場單 & 超時未成交進場單 (> 15 分鐘，或 V11 > 5 分鐘)
             # -----------------------------------------------------------------
             if qty <= 0:
                 if hasattr(self, "_stop_breach_first_seen"):
@@ -2240,12 +2363,16 @@ class LiveIBKRDualEngine:
                             cancelled_any = True
                     elif int(getattr(t.order, "parentId", 0) or 0) == 0:
                         first_seen = self._entry_order_first_seen.setdefault(oid, now_ts)
-                        if now_ts - first_seen > 900.0:
+                        timeout_limit = 300.0 if getattr(self, "strategy_version", "").startswith("v11") else 900.0
+                        if now_ts - first_seen > timeout_limit:
+                            timeout_min = int(timeout_limit // 60)
                             if self._cancel_trade_safely(
                                 t, symbol, 7004,
-                                f"進場限價單超過 15 分鐘 (3 根 K 棒) 未成交，撤銷避免阻擋後續訊號"
+                                f"進場限價單超過 {timeout_min} 分鐘未成交，撤銷避免阻擋後續訊號 (CANCEL_NO_CHASE)"
                             ):
                                 self._entry_order_first_seen.pop(oid, None)
+                                if hasattr(self, "armed_setup") and symbol in self.armed_setup:
+                                    self.armed_setup[symbol] = None
                                 cancelled_any = True
                 if cancelled_any:
                     self.ib.sleep(0.3)
@@ -2863,6 +2990,11 @@ class LiveIBKRDualEngine:
         orders: List[Dict[str, Any]]
     ):
         """共用 K 棒策略評估器：強制僅評估已收盤 5m K 棒 (len-2)，且每 5 分鐘週期最多評估一次"""
+        is_v11 = getattr(self, "strategy_version", "").startswith("v11")
+        if is_v11 and symbol == "MNQ" and hasattr(engine_inst, "is_enabled") and not engine_inst.is_enabled:
+            # V11 MNQ 預設休眠 (僅監控不開倉)
+            return
+
         if float(getattr(self, "net_liquidation", 0.0) or 0.0) <= 0 or float(pool_usd or 0.0) <= 0:
             return
         if getattr(self, "market_data_status", "REAL_TIME") == "COMPETING_SESSION":
@@ -2964,6 +3096,52 @@ class LiveIBKRDualEngine:
             if now_ts > setup.get("expiry_ts", 0.0):
                 logger.info(f"⏰ [MTF 1H 武裝過期] {symbol} 1H Setup ({setup.get('rule_code')}) 已超逾 60 分鐘未獲 5m 觸發，解除武裝。")
                 self.armed_setup[symbol] = None
+                return
+
+            if is_v11:
+                # V11.0 5M 原價限價微結構：1H 確立訊號後以 1H 收盤價原價掛 Limit 單 (有效 300 秒，逾時撤單不追價)
+                if not setup.get("order_placed"):
+                    setup["order_placed"] = True
+                    entry_p = self._round_to_tick(setup["setup_price"], 0.25)
+                    sl_dist = float(setup["sl_dist"])
+                    tp1_dist = float(setup["tp1_dist"])
+                    tp2_dist = float(setup["tp2_dist"])
+                    direction = setup["direction"]
+                    sign = 1.0 if direction == Direction.LONG else -1.0
+                    sl_p = self._round_to_tick(entry_p - sign * sl_dist, 0.25)
+                    tp1_p = self._round_to_tick(entry_p + sign * tp1_dist, 0.25)
+                    tp2_p = self._round_to_tick(entry_p + sign * tp2_dist, 0.25)
+
+                    v11_sig = TradeSignal(
+                        timestamp=pd.to_datetime(setup["setup_time"]),
+                        signal_type=setup["signal_type"],
+                        direction=direction,
+                        entry_price=entry_p,
+                        sl_price=sl_p,
+                        tp1_price=tp1_p,
+                        tp2_price=tp2_p,
+                        weighted_rr=2.5,
+                        contracts=setup["contracts"],
+                        momentum=MomentumSnapshot.STRONG,
+                        entry_bar_body=0.0,
+                        atr=setup["atr_1h"],
+                    )
+                    v11_sig.runner_price = setup.get("runner_price")
+                    v11_sig.rule_code = "R2"
+                    v11_sig.sl_dist = sl_dist
+                    v11_sig.tp1_dist = tp1_dist
+                    v11_sig.tp2_dist = tp2_dist
+                    v11_sig.split_lots = setup["split_lots"]
+                    setattr(v11_sig, "routed_contracts", setup.get("routed_contracts"))
+                    setattr(v11_sig, "throttle_mult", setup.get("throttle_mult", 1.0))
+                    setattr(v11_sig, "order_type", setup.get("order_type", "LIMIT"))
+                    setattr(v11_sig, "timeout_seconds", setup.get("timeout_seconds", 300))
+
+                    logger.info(
+                        f"🚀 [V11.0 1H收盤限價掛單] {symbol} 依 1H 收盤價 {entry_p:.2f} 掛原價限價單 (有效 300 秒，逾時撤單不追價) | "
+                        f"方向={direction.name} | SL={sl_p:.2f} | TP1={tp1_p:.2f} | TP2={tp2_p:.2f} | 口數={v11_sig.contracts}"
+                    )
+                    self.place_v93_bracket_order(symbol, v11_sig)
                 return
 
             if not self._can_query_hist_bar(symbol, now_ts):
@@ -3206,7 +3384,7 @@ class LiveIBKRDualEngine:
 
         pos_v43, _ = self.get_real_positions()
         orders_v43, _ = self.get_real_open_orders()
-        self._evaluate_symbol_bar("MES", self.contract_mes, self.engine_v93_mes, self.pool_v43_usd, 4.5, pos_v43, orders_v43)
+        self._evaluate_symbol_bar("MES", self.contract_mes, self.active_engine_mes, self.pool_v43_usd, 4.5, pos_v43, orders_v43)
 
     def evaluate_v50_bar(self):
         """評估 V9.3 MNQ 策略 K 棒 (旗艦自適應擴口終極版 + 40% 資金防飢餓校驗)"""
@@ -3222,7 +3400,7 @@ class LiveIBKRDualEngine:
 
         _, pos_v50 = self.get_real_positions()
         _, orders_v50 = self.get_real_open_orders()
-        self._evaluate_symbol_bar("MNQ", self.contract_mnq, self.engine_v93_mnq, self.pool_v50_usd, 12.0, pos_v50, orders_v50)
+        self._evaluate_symbol_bar("MNQ", self.contract_mnq, self.active_engine_mnq, self.pool_v50_usd, 12.0, pos_v50, orders_v50)
 
     def _trim_position_to_one(self, symbol: str, pos: Dict[str, Any], trim_qty: int, reason: str = "週五收市盈利減倉") -> bool:
         """
@@ -3562,7 +3740,8 @@ class LiveIBKRDualEngine:
             display_unrealized_hkd = round(raw_u * fx, 2)
 
         cur_positions = {
-            "MES": int(pos_v43.get("contracts", 0)) if pos_v43 else 0,
+            "MES": int(pos_v43.get("contracts", 0)) if (pos_v43 and pos_v43.get("symbol") == "MES") else 0,
+            "ES": int(pos_v43.get("contracts", 0)) if (pos_v43 and pos_v43.get("symbol") == "ES") else 0,
             "MNQ": int(pos_v50.get("contracts", 0)) if pos_v50 else 0,
         }
         all_recent_trades = sorted(
@@ -3581,11 +3760,31 @@ class LiveIBKRDualEngine:
         is_gw_st = (hm_hkt_st >= 1350 or hm_hkt_st < 240)
         consec_losses_st = getattr(self, "_consecutive_losses_today", 0)
 
+        is_v11 = getattr(self, "strategy_version", "").startswith("v11")
+        if is_v11:
+            strategy_id = "v11.0"
+            version_str = "v11.0 正式定版 — 高能真複利＋5M 原價限價版 (CAGR 57.3% 旗艦冠軍)"
+            strategy_title = "V11.0 官方旗艦冠軍實盤版 (1H訊號＋5M原價限價＋真複利＋ES自動升級)"
+        else:
+            strategy_id = "v9.3"
+            version_str = "v9.3 旗艦雙引擎整數自適應實盤版 (MES 60% + MNQ 40%)"
+            strategy_title = "V9.3 旗艦雙引擎整數自適應實盤版 (Master Hybrid Live)"
+
+        cur_eq = float(getattr(self, "equity_usd_total", 0.0) or 0.0)
+        pk_eq = float(getattr(self, "peak_equity_usd", 0.0) or 0.0)
+        throttle_mult = 1.0
+        if is_v11 and getattr(self, "engine_v11_mes", None):
+            if cur_eq > 0 and pk_eq > 0:
+                try:
+                    throttle_mult = self.engine_v11_mes.get_throttle_mult(cur_eq, pk_eq)
+                except Exception:
+                    throttle_mult = 1.0
+
         status = {
-            "mode": "DUAL_ENGINE_PARALLEL",
-            "version": "v9.3 旗艦雙引擎整數自適應實盤版 (MES 60% + MNQ 40%)",
-            "strategy_id": "v9.3",
-            "strategy_title": "V9.3 旗艦雙引擎整數自適應實盤版 (Master Hybrid Live)",
+            "mode": "V11_SINGLE_CORE_TURBO" if is_v11 else "DUAL_ENGINE_PARALLEL",
+            "version": version_str,
+            "strategy_id": strategy_id,
+            "strategy_title": strategy_title,
             "ibkr_connected": self.is_connected,
             "reconnecting": self.is_reconnecting,
             "reconnect_attempts": self.reconnect_attempts,
@@ -3597,6 +3796,11 @@ class LiveIBKRDualEngine:
             "market_schedule_open": not getattr(self, "market_paused", False),
             "market_schedule_status": "CLOSED" if getattr(self, "market_paused", False) else "OPEN",
             "last_update": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+
+            # 資金高點與回撤減速閥 (V11.0)
+            "peak_equity_usd": round(pk_eq, 2),
+            "drawdown_throttle_mult": throttle_mult,
+            "contract_es": self.symbol_es if getattr(self, "contract_es", None) else None,
 
             # 美股黃金窗口 (22:30–04:00 HKT) 與連輸風控狀態
             "consecutive_losses_today": consec_losses_st,
@@ -3670,24 +3874,55 @@ class LiveIBKRDualEngine:
             "unrealized_pnl_hkd": display_unrealized_hkd,
             "unrealized_pnl_usd": calc_unrealized,
 
-            # 6:4 資金調度池
+            # 資金調度池
             "capital_allocation": {
-                "ratio_rule": "60% V9.3 (MES) : 40% V9.3 (MNQ) 優先權在 MES",
+                "ratio_rule": "100% V11.0 核心池 (MNQ 監控休眠)" if is_v11 else "60% V9.3 (MES) : 40% V9.3 (MNQ) 優先權在 MES",
                 "total_equity_usd": round(self.equity_usd_total, 2),
+                "peak_equity_usd": round(pk_eq, 2),
+                "throttle_mult": throttle_mult,
                 "v43_pool_usd": round(self.pool_v43_usd, 2),
                 "v50_pool_usd": round(self.pool_v50_usd, 2),
                 "mes_pool_usd": round(self.pool_v43_usd, 2),
                 "mnq_pool_usd": round(self.pool_v50_usd, 2),
-                "v43_weight_pct": 60,
-                "v50_weight_pct": 40,
+                "v43_weight_pct": 100 if is_v11 else 60,
+                "v50_weight_pct": 0 if is_v11 else 40,
                 "v43_priority": "ABSOLUTE_PRIORITY",
-                "v50_priority": "ANTI_STARVATION_CONSTRAINED"
+                "v50_priority": "SLEEPING_MODE" if is_v11 else "ANTI_STARVATION_CONSTRAINED"
+            },
+
+            # V11.0 官方旗艦定版實況節點
+            "v11": {
+                "name": "V11.0 官方旗艦冠軍實盤版 (5M 原價限價＋真複利＋ES自動升級)",
+                "strategy_id": "v11.0",
+                "symbol": "MES",
+                "active_contract": self.symbol_mes,
+                "full_symbol": self.symbol_es,
+                "trading_enabled": self.trading_enabled_global and self.trading_enabled_v43,
+                "current_price": self.price_mes,
+                "price_es": getattr(self, "price_es", 0.0),
+                "peak_equity_usd": round(pk_eq, 2),
+                "current_equity_usd": round(cur_eq, 2),
+                "drawdown_throttle_mult": throttle_mult,
+                "allocated_pool_usd": round(self.pool_v43_usd, 2),
+                "mnq_status": "SLEEPING_MODE (休眠監控中，不開新倉)" if (is_v11 and self.engine_v11_mnq and not self.engine_v11_mnq.is_enabled) else "ACTIVE",
+                "execution_mode": "5M 原價限價 (有效 300 秒，逾時撤單不追價)",
+                "verified_10y_stats": {
+                    "cagr": "57.33%",
+                    "mdd": "11.28%",
+                    "sharpe": 2.86,
+                    "win_rate": "60.04%",
+                    "fill_rate": "96.3%",
+                    "profit_factor": 1.93
+                },
+                "active_position": pos_v43,
+                "open_orders": orders_v43,
+                "recent_trades": trades_v43[:40]
             },
 
             # V9.3 MES 實況子樹 (兼容 v43 key 以免舊版前端讀取不到)
             "v43": {
-                "name": "V9.3 旗艦雙引擎整數自適應策略 (MES 60%)",
-                "strategy_id": "v9.3",
+                "name": "V11.0 官方旗艦冠軍策略 (MES/ES 核心池)" if is_v11 else "V9.3 旗艦雙引擎整數自適應策略 (MES 60%)",
+                "strategy_id": strategy_id,
                 "symbol": "MES",
                 "active_contract": self.symbol_mes,
                 "trading_enabled": self.trading_enabled_global and self.trading_enabled_v43,
@@ -3702,11 +3937,11 @@ class LiveIBKRDualEngine:
 
             # V9.3 MNQ 實況子樹 (兼容 v50 key 以免舊版前端讀取不到)
             "v50": {
-                "name": "V9.3 旗艦雙引擎整數自適應策略 (MNQ 40%)",
-                "strategy_id": "v9.3",
+                "name": "V11.0 MNQ 監控休眠池 (不開新倉)" if is_v11 else "V9.3 旗艦雙引擎整數自適應策略 (MNQ 40%)",
+                "strategy_id": strategy_id,
                 "symbol": "MNQ",
                 "active_contract": self.symbol_mnq,
-                "trading_enabled": self.trading_enabled_global and self.trading_enabled_v50,
+                "trading_enabled": (self.trading_enabled_global and self.trading_enabled_v50 and not is_v11),
                 "current_price": self.price_mnq,
                 "bid": self.bid_mnq,
                 "ask": self.ask_mnq,
@@ -3733,7 +3968,7 @@ class LiveIBKRDualEngine:
             },
 
             # 向下相容傳統儀表板單側視圖 (預設展示 MES 或活躍方)
-            "active_contract": f"MES: {self.symbol_mes} | MNQ: {self.symbol_mnq}",
+            "active_contract": f"MES: {self.symbol_mes} | MNQ: {self.symbol_mnq}" + (f" | ES: {self.symbol_es}" if getattr(self, "contract_es", None) else ""),
             "trading_enabled": self.trading_enabled_global,
             "active_position": pos_v43 or pos_v50,
             "open_orders": orders_v43 + orders_v50,
