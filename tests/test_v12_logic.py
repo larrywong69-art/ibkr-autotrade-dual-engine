@@ -347,16 +347,17 @@ class TestV12LiveEngineIntegration(unittest.TestCase):
             with open(tmp_path, "r", encoding="utf-8") as f:
                 status = json.load(f)
 
-            self.assertEqual(status["strategy_id"], "v12.0")
+            self.assertEqual(status["strategy_id"], "v12.1")
             self.assertEqual(status["mode"], "V12_DUAL_SUBSYSTEM_TURBO")
-            self.assertIn("v12.0", status["version"])
+            self.assertIn("v12.1", status["version"])
             self.assertIn("v12", status)
             self.assertEqual(status["v12"]["symbol"], "MES")
             self.assertEqual(status["v12"]["full_symbol"], "ESZ6")
-            self.assertIn("verified_11y_stats", status["v12"])
-            self.assertEqual(status["v12"]["verified_11y_stats"]["cagr"], "65.79%")
-            self.assertEqual(status["v12"]["verified_11y_stats"]["mdd"], "10.19%")
-            self.assertEqual(float(status["v12"]["verified_11y_stats"]["sharpe"]), 3.79)
+            stats_key = "verified_10y_stats" if "verified_10y_stats" in status["v12"] else "verified_11y_stats"
+            self.assertIn(stats_key, status["v12"])
+            self.assertEqual(status["v12"][stats_key]["cagr"], "70.08%")
+            self.assertEqual(status["v12"][stats_key]["mdd"], "8.52%")
+            self.assertEqual(float(status["v12"][stats_key]["sharpe"]), 4.52)
             self.assertIn("subsystems", status["v12"])
             self.assertIn("S1", status["v12"]["subsystems"])
             self.assertIn("S2", status["v12"]["subsystems"])

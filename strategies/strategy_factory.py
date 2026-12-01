@@ -4,15 +4,60 @@
 AutoTrade 量化策略工廠 (Strategy Factory & Registry)
 ===================================================
 管理最新確認之核心策略版本：
-0. V12.0: 全天候雙系統正式版 — V11.1 (16H 箱體) ＋ S2.1 (恐慌極值反彈) (CAGR 65.8% 旗艦冠軍)
-1. V11.0: 正式定版 — 高能真複利＋5M 原價限價版 (CAGR 57.3% 旗艦冠軍)
-2. V9.3: 旗艦雙引擎整數自適應實盤基準版 (Baseline Benchmark)
-3. V9.9: 弱點優化終極冠軍版 (Live Takeover Champion, 50輪定向演化, 接管實盤)
-4. V10.0: 旗艦雙引擎 100 輪演化終極冠軍版 (Grand Champion)
-5. V10.0-Compound: 100 輪演化階梯複利高回報版 (Compound Growth Champion)
+0. V12.1: 全天候雙系統高周轉正式版 (V12.1-D) — 36h時間止損＋避收盤黑洞 (CAGR 70.1% / MDD 8.5% 旗艦冠軍)
+1. V12.0: 全天候雙系統正式版 — V11.1 (16H 箱體) ＋ S2.1 (恐慌極值反彈) (CAGR 65.8% 旗艦冠軍)
+2. V11.0: 正式定版 — 高能真複利＋5M 原價限價版 (CAGR 57.3% 旗艦冠軍)
+3. V9.3: 旗艦雙引擎整數自適應實盤基準版 (Baseline Benchmark)
+4. V9.9: 弱點優化終極冠軍版 (Live Takeover Champion, 50輪定向演化, 接管實盤)
+5. V10.0: 旗艦雙引擎 100 輪演化終極冠軍版 (Grand Champion)
+6. V10.0-Compound: 100 輪演化階梯複利高回報版 (Compound Growth Champion)
 """
 
 from typing import Dict, Any, List
+
+try:
+    from strategies.v12_1 import CONFIG as V12_1_CONFIG
+except ImportError:
+    try:
+        from v12_1 import CONFIG as V12_1_CONFIG
+    except ImportError:
+        try:
+            from strategies.defense_champion_v12_1.strategy import CONFIG as V12_1_CONFIG
+        except ImportError:
+            V12_1_CONFIG = {
+                "id": "v12.1",
+                "version": "12.1-OFFICIAL",
+                "name": "V12.1 全天候雙系統高周轉正式版 (V12.1-D) — 36h時間止損＋避收盤黑洞 (CAGR 70.1% / MDD 8.5% 旗艦冠軍)",
+                "color": "#10b981",
+                "stage": "👑 V12.1 正式定版 (高周轉 1.5R/2.8R/4.0R ＋ 36h 時間止損 ＋ 避 ET 16-19 黑洞)",
+                "description": "雙系統獨立訊號 (V11.1 16H 箱體 + S2.1 日線牛市恐慌反彈) + 5M 原價限價 (300s 撤單) + 高周轉 1.5R/2.8R/4.0R + 36h 時間止損 + 避 ET 16-19 黑洞 + 8%/12% 減速閥",
+                "trend_mode": "4H_LOCK",
+                "tp1_r": 1.50,
+                "tp2_r": 2.80,
+                "runner_r": 4.00,
+                "sl_atr": 1.20,
+                "s1_sl_atr": 1.20,
+                "s2_sl_atr": 1.30,
+                "min_sl_pct": 0.0025,
+                "r2_max_adx_filter": 22.0,
+                "min_box_width_atr": 2.5,
+                "allowed_rules": ["S1_V11_1_BOX", "S2_S2_1_PANIC", "R2"],
+                "trailing_runner": True,
+                "edge_mult": 0.0,
+                "risk_pct_per_trade": 0.01,
+                "max_micro_contracts_cap": 60,
+                "auto_upgrade_to_full_contract": True,
+                "full_contract_ratio": 10,
+                "full_contract_symbol": "ES",
+                "skip_et_hours": [16, 17, 18, 19],
+                "max_hold_hours": 36.0,
+                "skip_asia_short": True,
+                "delay_breakeven_to_tp2": True,
+                "tp1_reduce_sl_r": -0.20,
+                "min_sl_golden": {"MES": 7.0, "MNQ": 28.0},
+                "min_sl_offpeak": {"MES": 5.5, "MNQ": 22.0},
+                "be_buffer_pts": {"MES": 0.75, "MNQ": 1.50},
+            }
 
 try:
     from strategies.v12_0 import CONFIG as V12_CONFIG
@@ -55,6 +100,47 @@ except ImportError:
                 "min_sl_offpeak": {"MES": 5.5, "MNQ": 22.0},
                 "be_buffer_pts": {"MES": 0.75, "MNQ": 1.50},
             }
+
+try:
+    from strategies.v11_1 import CONFIG as V11_1_CONFIG
+except ImportError:
+    try:
+        from v11_1 import CONFIG as V11_1_CONFIG
+    except ImportError:
+        V11_1_CONFIG = {
+            "id": "v11.1",
+            "version": "11.1-OFFICIAL",
+            "name": "V11.1 正式定版 — 16H 箱體＋5M 限價真複利版 (CAGR 59.7% / MDD 7.8% 旗艦冠軍)",
+            "color": "#3b82f6",
+            "stage": "👑 V11.1 正式定版 (16H 箱體＋5M 限價＋真複利)",
+            "description": "10年 1H+5M 撮合驗證冠軍：純 16H 箱體反彈 (ADX<=22, Box>=2.5×ATR, Edge 0.10) + 1.2% 風險真複利 (封頂 60 口/滿 10 口轉 ES) + 5M 原價限價入場 (300s 逾時撤單) + TP1縮損至-0.20R + 8%/12% 回撤減速閥",
+            "trend_mode": "4H_LOCK",
+            "tp1_r": 1.50,
+            "tp2_r": 3.00,
+            "runner_r": 5.50,
+            "sl_atr": 1.20,
+            "r2_sl_atr": 1.20,
+            "min_sl_pct": 0.0025,
+            "r2_max_adx_filter": 22.0,
+            "min_box_width_atr": 2.5,
+            "r2_box_lookback": 16,
+            "r2_edge_atr_buffer": 0.10,
+            "allowed_rules": ["R2"],
+            "drop_r1": True,
+            "trailing_runner": True,
+            "edge_mult": 0.0,
+            "risk_pct_per_trade": 0.012,
+            "max_micro_contracts_cap": 60,
+            "auto_upgrade_to_full_contract": True,
+            "full_contract_ratio": 10,
+            "full_contract_symbol": "ES",
+            "skip_asia_short": True,
+            "delay_breakeven_to_tp2": True,
+            "tp1_reduce_sl_r": -0.20,
+            "min_sl_golden": {"MES": 7.0, "MNQ": 28.0},
+            "min_sl_offpeak": {"MES": 5.5, "MNQ": 22.0},
+            "be_buffer_pts": {"MES": 0.75, "MNQ": 1.50},
+        }
 
 try:
     from strategies.v11_0 import CONFIG as V11_CONFIG
@@ -149,14 +235,30 @@ except ImportError:
 
 # 核心策略配置庫：僅保留最新確認之核心版本
 STRATEGY_REGISTRY: Dict[str, Dict[str, Any]] = {
-    # 0. V12.0 全天候雙系統正式版 (Official Production Champion)
+    # 0. V12.1 全天候雙系統高周轉正式版 (Official Production Champion V12.1-D)
+    "v12.1": V12_1_CONFIG,
+    "v12_1": V12_1_CONFIG,
+    "v12.1_official": V12_1_CONFIG,
+    "v12_1_official": V12_1_CONFIG,
+    "v12.1-official": V12_1_CONFIG,
+    "v12.1-d": V12_1_CONFIG,
+    "v12_1_d": V12_1_CONFIG,
+
+    # 1. V12.0 全天候雙系統正式版 (Official Production Champion)
     "v12.0": V12_CONFIG,
     "v12_0": V12_CONFIG,
     "v12.0_official": V12_CONFIG,
     "v12_0_official": V12_CONFIG,
     "v12.0-official": V12_CONFIG,
 
-    # 1. V11.0 正式定版 (Official Production Champion)
+    # 2. V11.1 正式定版 (Official Production Champion)
+    "v11.1": V11_1_CONFIG,
+    "v11_1": V11_1_CONFIG,
+    "v11.1_official": V11_1_CONFIG,
+    "v11_1_official": V11_1_CONFIG,
+    "v11.1-official": V11_1_CONFIG,
+
+    # 3. V11.0 正式定版 (Official Production Champion)
     "v11.0": V11_CONFIG,
     "v11_0": V11_CONFIG,
     "v11.0_official": V11_CONFIG,
@@ -232,8 +334,8 @@ def list_strategies() -> List[Dict[str, Any]]:
     """列出所有註冊的策略元資料（去重別名，嚴格按版本排序）"""
     seen = set()
     result = []
-    # 按照優先順序輸出：v12.0, v11.0, v10.0, v9.9, v9.3, v10.0-compound
-    ordered_keys = ["v12.0", "v11.0", "v10.0", "v9.9", "v9.3", "v10.0-compound"]
+    # 按照優先順序輸出：v12.1, v11.1, v10.0, v9.9, v9.3, v10.0-compound
+    ordered_keys = ["v12.1", "v11.1", "v10.0", "v9.9", "v9.3", "v10.0-compound"]
     for k in ordered_keys:
         if k in STRATEGY_REGISTRY:
             s = STRATEGY_REGISTRY[k]

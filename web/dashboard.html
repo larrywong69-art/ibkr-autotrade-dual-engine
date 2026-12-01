@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <title>AutoTrade 旗艦守護交易系統 (V9.9 弱點優化實盤版) — 實體模擬監控儀表板</title>
+  <title>AutoTrade 旗艦雙系統守護交易系統 (V12.1 官方冠軍實盤版) — 實體模擬監控儀表板</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     :root {
@@ -49,24 +49,24 @@
         <div>
           <div class="flex items-center gap-2 flex-wrap">
             <h1 class="text-lg sm:text-xl font-bold text-[var(--foreground)] tracking-tight">
-              AutoTrade 旗艦守護引擎 (V9.9 弱點優化實盤版)
+              AutoTrade 旗艦雙系統守護引擎 (V12.1 官方冠軍實盤版)
             </h1>
             <button id="app-version-badge" type="button" onclick="checkAppUpdates(true)" title="點擊檢查 GitHub 最新版本" class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-[var(--accent)] hover:bg-blue-500/15 text-[var(--foreground)] border border-[var(--border)] transition-all cursor-pointer">
-              v9.9.0
+              v12.1.0
             </button>
             <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/15 text-blue-500 border border-blue-500/25">
-              🔥 V9.9 實盤動態擴口 (MES 60%)
+              🔥 V12.1 雙系統旗艦 (MES 100% 核心池)
             </span>
             <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-500 border border-emerald-500/25">
-              ⚡ V9.9 實盤動態擴口 (MNQ 40%)
+              ⚡ V12.1 MNQ 監控休眠池 (0% 資金)
             </span>
             <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/15 text-indigo-400 border border-indigo-500/25 flex items-center gap-1.5">
               <span class="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse"></span>
-              4H 宏觀趨勢鎖定 (4H_LOCK) • 0.82x ATR 止損
+              16H 箱體 ＋ S2 恐慌極值 ＋ 36h 時間平倉 (CAGR 70.1% / MDD 8.5%)
             </span>
           </div>
           <p class="text-xs text-[var(--muted-foreground)] mt-1">
-            單一 IBKR 實體連線 • 物理標的分離 (零衝突對沖) • 動態資金防飢餓閘門 • CME 原生 STP PRT 託管止蝕
+            單一 IBKR 實體連線 • 1H 訊號判定 / 5M 原價限價入場 (300秒不追價) • CME 原生 STP 託管止蝕 ＋ 36h 硬性時間平倉保護
           </p>
         </div>
       </div>
@@ -160,72 +160,101 @@
       </div>
     </div>
 
-    <!-- 4 大核心全域 KPI 指標卡 -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      
-      <!-- 卡片 1: 戶口總淨值 -->
-      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm">
-        <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)] mb-2">
-          <span>戶口總淨值 (Net Liquidation)</span>
-          <span class="text-emerald-500 font-medium" id="balance-badge">🟢 IBKR 實時結餘</span>
+    <!-- 4 大核心全域 KPI 指標區塊 (支援摺疊縮減空間) -->
+    <div id="kpi-section-wrapper" class="space-y-2">
+      <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)] px-1">
+        <span class="font-bold flex items-center gap-1.5 text-[var(--foreground)]">
+          <span>💼</span>
+          <span>帳戶核心資產與即時保證金指標</span>
+        </span>
+        <button id="btn-toggle-kpi-collapse" onclick="toggleKpiCollapse()" class="px-2.5 py-1 rounded-lg bg-[var(--card)] hover:bg-[var(--accent)] border border-[var(--border)] text-xs font-semibold text-[var(--foreground)] flex items-center gap-1 transition-all cursor-pointer shadow-2xs" title="摺疊或展開 4 大 KPI 卡片">
+          <span id="kpi-collapse-icon">▲</span>
+          <span id="kpi-collapse-text">收起指標卡</span>
+        </button>
+      </div>
+
+      <!-- 摺疊時顯示的緊湊微縮狀態條 -->
+      <div id="kpi-compact-strip" class="hidden bg-[var(--card)] border border-[var(--border)] rounded-2xl px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
+        <div class="flex items-center gap-4 flex-wrap">
+          <div><span class="text-[var(--muted-foreground)]">戶口淨值:</span> <b id="compact-account-balance" class="text-[var(--foreground)] font-bold">HK$ 956,924.09</b></div>
+          <div><span class="text-[var(--muted-foreground)]">可用資金:</span> <b id="compact-available-funds" class="text-[var(--foreground)] font-bold">HK$ 937,729.49</b></div>
+          <div><span class="text-[var(--muted-foreground)]">保證金佔用:</span> <b id="compact-margin-req" class="text-blue-500 font-bold">HK$ 19,184.79</b></div>
+          <div><span class="text-[var(--muted-foreground)]">今日已實現:</span> <b id="compact-realized-pnl" class="font-bold text-[var(--foreground)]">HK$ 0.00</b></div>
+          <div><span class="text-[var(--muted-foreground)]">雙盤浮動:</span> <b id="compact-unrealized-pnl" class="font-bold text-[var(--muted-foreground)]">HK$ 0.00</b></div>
         </div>
-        <div class="text-2xl font-black text-[var(--foreground)] tracking-tight font-mono" id="account-balance">
-          HK$ 956,924.09
-        </div>
-        <div class="flex items-center justify-between mt-2 pt-2 border-t border-[var(--border)] text-xs text-[var(--muted-foreground)]">
-          <span>可用資金 (Available):</span>
-          <span class="font-semibold text-[var(--foreground)] font-mono" id="available-funds">HK$ 937,729.49</span>
+        <div class="flex items-center gap-2">
+          <span class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 font-sans">🟢 IBKR 正常</span>
+          <button onclick="toggleKpiCollapse()" class="text-xs text-blue-500 hover:underline font-sans font-bold">展開詳細指標卡 ▼</button>
         </div>
       </div>
 
-      <!-- 卡片 2: 保證金總佔用與安全邊際 -->
-      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm">
-        <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)] mb-2">
-          <span>保證金佔用 (Margin)</span>
-          <span class="text-blue-500 font-medium bg-blue-500/10 px-1.5 py-0.5 rounded" id="margin-ratio-badge">極度充裕 (&lt;5%)</span>
+      <!-- 展開時顯示的 4 大完整指標卡 -->
+      <div id="kpi-cards-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        
+        <!-- 卡片 1: 戶口總淨值 -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm">
+          <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)] mb-2">
+            <span>戶口總淨值 (Net Liquidation)</span>
+            <span class="text-emerald-500 font-medium" id="balance-badge">🟢 IBKR 實時結餘</span>
+          </div>
+          <div class="text-2xl font-black text-[var(--foreground)] tracking-tight font-mono" id="account-balance">
+            HK$ 956,924.09
+          </div>
+          <div class="flex items-center justify-between mt-2 pt-2 border-t border-[var(--border)] text-xs text-[var(--muted-foreground)]">
+            <span>可用資金 (Available):</span>
+            <span class="font-semibold text-[var(--foreground)] font-mono" id="available-funds">HK$ 937,729.49</span>
+          </div>
         </div>
-        <div class="text-2xl font-black text-[var(--foreground)] tracking-tight font-mono" id="margin-req">
-          HK$ 19,184.79
-        </div>
-        <div class="flex items-center justify-between mt-2 pt-2 border-t border-[var(--border)] text-xs text-[var(--muted-foreground)]">
-          <span>現金結餘 (Cash):</span>
-          <span class="font-semibold text-[var(--foreground)] font-mono" id="cash-balance">HK$ 956,882.28</span>
-        </div>
-      </div>
 
-      <!-- 卡片 3: 今日累計已實現損益 -->
-      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm">
-        <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)] mb-2">
-          <span>已實現損益 (Realized PnL · HKD / USD)</span>
-          <span class="text-emerald-500 font-medium bg-emerald-500/10 px-1.5 py-0.5 rounded" id="realized-pnl-pct">+0.00%</span>
+        <!-- 卡片 2: 保證金總佔用與安全邊際 -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm">
+          <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)] mb-2">
+            <span>保證金佔用 (Margin)</span>
+            <span class="text-blue-500 font-medium bg-blue-500/10 px-1.5 py-0.5 rounded" id="margin-ratio-badge">極度充裕 (&lt;5%)</span>
+          </div>
+          <div class="text-2xl font-black text-[var(--foreground)] tracking-tight font-mono" id="margin-req">
+            HK$ 19,184.79
+          </div>
+          <div class="flex items-center justify-between mt-2 pt-2 border-t border-[var(--border)] text-xs text-[var(--muted-foreground)]">
+            <span>現金結餘 (Cash):</span>
+            <span class="font-semibold text-[var(--foreground)] font-mono" id="cash-balance">HK$ 956,882.28</span>
+          </div>
         </div>
-        <div class="text-2xl font-black text-slate-300 tracking-tight font-mono" id="realized-pnl">
-          HK$ 0.00
-        </div>
-        <div class="text-xs font-medium text-[var(--muted-foreground)] mt-0.5 font-mono" id="realized-pnl-usd">
-          ≈ $0.00 USD
-        </div>
-        <div class="flex items-center justify-between mt-2 pt-2 border-t border-[var(--border)] text-xs text-[var(--muted-foreground)]">
-          <span>雙引擎成交紀錄:</span>
-          <span class="font-semibold text-[var(--foreground)] font-mono" id="total-trades-count">0 組 (0 筆)</span>
-        </div>
-      </div>
 
-      <!-- 卡片 4: 雙盤未實現浮動損益 -->
-      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm">
-        <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)] mb-2">
-          <span>雙盤浮動損益 (Unrealized · HKD)</span>
-          <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--accent)] text-[var(--muted-foreground)] font-medium" id="pos-status-badge">全空倉待命中</span>
+        <!-- 卡片 3: 今日累計已實現損益 -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm">
+          <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)] mb-2">
+            <span>已實現損益 (Realized PnL · HKD / USD)</span>
+            <span class="text-emerald-500 font-medium bg-emerald-500/10 px-1.5 py-0.5 rounded" id="realized-pnl-pct">+0.00%</span>
+          </div>
+          <div class="text-2xl font-black text-slate-300 tracking-tight font-mono" id="realized-pnl">
+            HK$ 0.00
+          </div>
+          <div class="text-xs font-medium text-[var(--muted-foreground)] mt-0.5 font-mono" id="realized-pnl-usd">
+            ≈ $0.00 USD
+          </div>
+          <div class="flex items-center justify-between mt-2 pt-2 border-t border-[var(--border)] text-xs text-[var(--muted-foreground)]">
+            <span>雙引擎成交紀錄:</span>
+            <span class="font-semibold text-[var(--foreground)] font-mono" id="total-trades-count">0 組 (0 筆)</span>
+          </div>
         </div>
-        <div class="text-2xl font-black text-[var(--muted-foreground)] tracking-tight font-mono" id="unrealized-pnl">
-          HK$ 0.00
-        </div>
-        <div class="flex items-center justify-between mt-2 pt-2 border-t border-[var(--border)] text-xs text-[var(--muted-foreground)]">
-          <span>活動持倉狀態:</span>
-          <span class="font-semibold text-emerald-500 font-mono" id="active-positions-summary">MES: 0口 ｜ MNQ: 0口</span>
-        </div>
-      </div>
 
+        <!-- 卡片 4: 雙盤未實現浮動損益 -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm">
+          <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)] mb-2">
+            <span>雙盤浮動損益 (Unrealized · HKD)</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--accent)] text-[var(--muted-foreground)] font-medium" id="pos-status-badge">全空倉待命中</span>
+          </div>
+          <div class="text-2xl font-black text-[var(--muted-foreground)] tracking-tight font-mono" id="unrealized-pnl">
+            HK$ 0.00
+          </div>
+          <div class="flex items-center justify-between mt-2 pt-2 border-t border-[var(--border)] text-xs text-[var(--muted-foreground)]">
+            <span>活動持倉狀態:</span>
+            <span class="font-semibold text-emerald-500 font-mono" id="active-positions-summary">MES: 0口 ｜ MNQ: 0口</span>
+          </div>
+        </div>
+
+      </div>
     </div>
 
     <!-- ==================================================================== -->
@@ -293,12 +322,210 @@
     </div>
 
     <!-- ==================================================================== -->
+    <!-- 📊 策略實時偵測狀態與開平倉就緒矩陣 (Live Signal & Readiness Matrix) -->
+    <!-- ==================================================================== -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+      
+      <!-- 區塊標題與總結 -->
+      <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="text-base font-bold text-[var(--foreground)] flex items-center gap-1.5">
+              <span>📊</span>
+              <span>策略實時偵測狀態與開平倉就緒矩陣 (Live Readiness Matrix)</span>
+            </h2>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-500/15 text-indigo-400 border border-indigo-500/25">
+              V12.1 雙系統旗艦巡航
+            </span>
+            <span id="tele-market-regime-badge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
+              1H 指標實時計算
+            </span>
+            <span id="tele-deadzone-badge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/15 text-blue-400 border border-blue-500/25">
+              時段檢測中
+            </span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+            5分鐘高頻掃描 1H 結構指標 • S1 (16H箱體反轉) 與 S2 (恐慌極值反彈) 開倉條件診斷 • 嚴格防呆防追價與 36h 時間平倉保護
+          </p>
+        </div>
+
+        <div class="flex items-center gap-2 text-xs font-mono">
+          <span class="text-[var(--muted-foreground)]">美東時間 (ET):</span>
+          <span id="telemetry-et-time" class="font-bold text-[var(--foreground)]">--:--:--</span>
+        </div>
+      </div>
+
+      <!-- 1. 即時市場偵測核心指標條 (6-Metric Grid) -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 font-mono text-center">
+        <div class="p-3 rounded-xl bg-[var(--background)]/75 border border-[var(--border)]">
+          <div class="text-[11px] text-[var(--muted-foreground)] font-sans">MES 實時市價</div>
+          <div class="text-base font-bold text-blue-500 mt-1" id="tele-market-price">--</div>
+          <div class="text-[10px] text-[var(--muted-foreground)] font-sans mt-0.5">CME 即時串流</div>
+        </div>
+        <div class="p-3 rounded-xl bg-[var(--background)]/75 border border-[var(--border)]">
+          <div class="text-[11px] text-[var(--muted-foreground)] font-sans">1H ATR(14) 波動</div>
+          <div class="text-base font-bold text-[var(--foreground)] mt-1" id="tele-atr">--</div>
+          <div class="text-[10px] text-[var(--muted-foreground)] font-sans mt-0.5">點數波動幅度</div>
+        </div>
+        <div class="p-3 rounded-xl bg-[var(--background)]/75 border border-[var(--border)]">
+          <div class="text-[11px] text-[var(--muted-foreground)] font-sans">1H ADX(14) 趨勢</div>
+          <div class="text-base font-bold text-[var(--foreground)] mt-1" id="tele-adx">--</div>
+          <div class="text-[10px] text-emerald-400 font-sans mt-0.5">界線: &lt;= 22 盤整</div>
+        </div>
+        <div class="p-3 rounded-xl bg-[var(--background)]/75 border border-[var(--border)]">
+          <div class="text-[11px] text-[var(--muted-foreground)] font-sans">1H RSI(2) 極值</div>
+          <div class="text-base font-bold text-[var(--foreground)] mt-1" id="tele-rsi2">--</div>
+          <div class="text-[10px] text-rose-400 font-sans mt-0.5">界線: &lt;= 6 恐慌</div>
+        </div>
+        <div class="p-3 rounded-xl bg-[var(--background)]/75 border border-[var(--border)]">
+          <div class="text-[11px] text-[var(--muted-foreground)] font-sans">16H 箱體區間</div>
+          <div class="text-xs font-bold text-[var(--foreground)] mt-1" id="tele-box-range">-- ~ --</div>
+          <div class="text-[10px] text-[var(--muted-foreground)] font-sans mt-0.5">Low ~ High</div>
+        </div>
+        <div class="p-3 rounded-xl bg-[var(--background)]/75 border border-[var(--border)]">
+          <div class="text-[11px] text-[var(--muted-foreground)] font-sans">箱體寬度 / ATR</div>
+          <div class="text-base font-bold text-indigo-400 mt-1" id="tele-box-width">--</div>
+          <div class="text-[10px] text-indigo-400 font-sans mt-0.5" id="tele-box-width-status">需 &gt;= 2.5x ATR</div>
+        </div>
+      </div>
+
+      <!-- 2. S1 與 S2 雙子系統實時進場條件診斷卡 (2 Columns) -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        
+        <!-- S1 16H 箱體反轉卡片 -->
+        <div class="p-4 rounded-xl bg-[var(--background)]/60 border border-[var(--border)] space-y-3">
+          <div class="flex items-center justify-between pb-2 border-b border-[var(--border)]">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
+              <span class="font-bold text-sm text-[var(--foreground)]">子系統 S1: 16H 箱體反轉 (高空低多)</span>
+            </div>
+            <span id="s1-status-pill" class="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
+              🟡 巡航等待中
+            </span>
+          </div>
+
+          <div class="space-y-2 text-xs">
+            <div class="flex items-center justify-between p-2 rounded-lg bg-[var(--card)] border border-[var(--border)]">
+              <span class="text-[var(--muted-foreground)]">條件 1: ADX &lt;= 22.0 (盤整無單邊趨勢)</span>
+              <span class="font-mono font-bold" id="s1-cond-adx">診斷中...</span>
+            </div>
+            <div class="flex items-center justify-between p-2 rounded-lg bg-[var(--card)] border border-[var(--border)]">
+              <span class="text-[var(--muted-foreground)]">條件 2: 箱體寬度 &gt;= 2.5×ATR (足夠盈利空間)</span>
+              <span class="font-mono font-bold" id="s1-cond-width">診斷中...</span>
+            </div>
+            <div class="flex items-center justify-between p-2 rounded-lg bg-[var(--card)] border border-[var(--border)]">
+              <span class="text-[var(--muted-foreground)]">條件 3: 價格觸及邊界 (做多&lt;=底+0.1ATR / 做空&gt;=頂-0.1ATR)</span>
+              <span class="font-mono font-bold text-right" id="s1-cond-boundary">診斷中...</span>
+            </div>
+            <div class="flex items-center justify-between p-2 rounded-lg bg-[var(--card)] border border-[var(--border)]">
+              <span class="text-[var(--muted-foreground)]">條件 4: 美東非沉寂時段 (避開 16:00-19:59 ET 盤後)</span>
+              <span class="font-mono font-bold" id="s1-cond-deadzone">🟢 時段合格</span>
+            </div>
+          </div>
+          <div class="text-[11px] text-[var(--muted-foreground)] bg-blue-500/5 p-2 rounded-lg border border-blue-500/10">
+            💡 <b>目前未成交原因</b>：市價浮動於 16H 箱體內部，尚未觸及上下邊緣緩衝區，嚴格遵守無信號不追單原則。
+          </div>
+        </div>
+
+        <!-- S2 恐慌極值反彈卡片 -->
+        <div class="p-4 rounded-xl bg-[var(--background)]/60 border border-[var(--border)] space-y-3">
+          <div class="flex items-center justify-between pb-2 border-b border-[var(--border)]">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+              <span class="font-bold text-sm text-[var(--foreground)]">子系統 S2: 日線多頭恐慌極值反彈 (Long Only)</span>
+            </div>
+            <span id="s2-status-pill" class="px-2 py-0.5 rounded-full text-xs font-bold bg-slate-500/15 text-slate-400 border border-slate-500/30">
+              ⚪ 常態監控中 (無恐慌)
+            </span>
+          </div>
+
+          <div class="space-y-2 text-xs">
+            <div class="flex items-center justify-between p-2 rounded-lg bg-[var(--card)] border border-[var(--border)]">
+              <span class="text-[var(--muted-foreground)]">條件 1: 1H RSI(2) &lt;= 6.0 (超賣極致恐慌)</span>
+              <span class="font-mono font-bold" id="s2-cond-rsi">診斷中...</span>
+            </div>
+            <div class="flex items-center justify-between p-2 rounded-lg bg-[var(--card)] border border-[var(--border)]">
+              <span class="text-[var(--muted-foreground)]">條件 2: 1H ADX &gt;= 15.0 (具備動能非死水)</span>
+              <span class="font-mono font-bold" id="s2-cond-adx">診斷中...</span>
+            </div>
+            <div class="flex items-center justify-between p-2 rounded-lg bg-[var(--card)] border border-[var(--border)]">
+              <span class="text-[var(--muted-foreground)]">條件 3: 宏觀日線 Close &gt; EMA50 (大趨勢多頭保護)</span>
+              <span class="font-mono font-bold text-emerald-400" id="s2-cond-macro">🟢 大趨勢偏多</span>
+            </div>
+            <div class="flex items-center justify-between p-2 rounded-lg bg-[var(--card)] border border-[var(--border)]">
+              <span class="text-[var(--muted-foreground)]">條件 4: 1H 轉折收陽 K (綠 K 確認反彈發動)</span>
+              <span class="font-mono font-bold text-slate-400" id="s2-cond-confirm">⚪ 等待恐慌超賣</span>
+            </div>
+          </div>
+          <div class="text-[11px] text-[var(--muted-foreground)] bg-emerald-500/5 p-2 rounded-lg border border-emerald-500/10">
+            💡 <b>目前未成交原因</b>：市場目前無劇烈急跌，1H RSI(2) 未觸發 &lt;= 6.0 之恐慌極值，資金處於最高防守狀態。
+          </div>
+        </div>
+
+      </div>
+
+      <!-- 3. 開倉、平倉、止盈與防守機制說明矩陣 (Execution & Exit Rules) -->
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+        <div class="p-3 rounded-xl bg-[var(--accent)]/60 border border-[var(--border)] space-y-1">
+          <div class="font-bold text-[var(--foreground)] flex items-center gap-1">
+            <span>🎯</span><span>開倉執行 (5M 原價限價)</span>
+          </div>
+          <p class="text-[var(--muted-foreground)] text-[11px] leading-relaxed">
+            1H 判定訊號後，下發 5M 原價限價單 (Limit Order) 有效 300 秒。逾時未成交即自動撤單不追價 (Cancel No Chase)，將滑點壓縮至 0。
+          </p>
+        </div>
+
+        <div class="p-3 rounded-xl bg-[var(--accent)]/60 border border-[var(--border)] space-y-1">
+          <div class="font-bold text-emerald-400 flex items-center gap-1">
+            <span>💰</span><span>梯次止賺 (1.5R / 2.8R / 4.0R)</span>
+          </div>
+          <p class="text-[var(--muted-foreground)] text-[11px] leading-relaxed">
+            TP1: +1.50R (減倉1/3，SL調至-0.20R)<br>
+            TP2: +2.80R (減倉1/3，SL拉至保本+0.75pt)<br>
+            Runner: +4.00R (剩餘1/3由0.55波動移動止損追踪)
+          </p>
+        </div>
+
+        <div class="p-3 rounded-xl bg-[var(--accent)]/60 border border-[var(--border)] space-y-1">
+          <div class="font-bold text-rose-400 flex items-center gap-1">
+            <span>🛡️</span><span>原生防守止損 (CME STP)</span>
+          </div>
+          <p class="text-[var(--muted-foreground)] text-[11px] leading-relaxed">
+            初始止損約 1.20×ATR (最低 4.0 點)，由 CME 原生 STP 訂單託管於交易所撮合。內建雙向防穿倉市價保護 (IBKR Code 7007 避雷)。
+          </p>
+        </div>
+
+        <div class="p-3 rounded-xl bg-[var(--accent)]/60 border border-[var(--border)] space-y-1">
+          <div class="font-bold text-amber-400 flex items-center gap-1">
+            <span>⏱️</span><span>36h 硬性時間平倉 (Time Stop)</span>
+          </div>
+          <p class="text-[var(--muted-foreground)] text-[11px] leading-relaxed">
+            若持倉達 36 小時仍未觸發 TP 或 SL，系統將自動以市價平倉以釋放保證金與資金效率，徹底根除長時間悶磨回吐的資金死鎖。
+          </p>
+        </div>
+      </div>
+
+      <!-- 4. 當前活動持倉保護與平倉狀態橫幅 (Active Position Banner) -->
+      <div id="tele-active-pos-banner" class="p-3 rounded-xl bg-blue-500/10 border border-blue-500/25 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
+          <span class="font-bold text-blue-400" id="tele-active-pos-title">目前無活動持倉</span>
+          <span class="text-[var(--muted-foreground)]" id="tele-active-pos-desc">系統處於空倉守候狀態，100% 資金處於最高流動性防守，耐心等待最優盈虧比機會。</span>
+        </div>
+        <div class="text-[11px] text-[var(--muted-foreground)] font-mono" id="tele-active-pos-timer">
+          36h 時間止損守護: 待命中
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ==================================================================== -->
     <!-- 雙策略即時指揮台 (Side-by-Side Dual Engine Command Center) -->
     <!-- ==================================================================== -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
 
       <!-- ================================================================== -->
-      <!-- 左欄：🛡️ V9.9 弱點優化旗艦策略 (MES 60%) -->
+      <!-- 左欄：🛡️ V12.1 雙系統旗艦冠軍策略 (MES 100% 核心池) -->
       <!-- ================================================================== -->
       <div class="space-y-4">
         <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
@@ -307,13 +534,16 @@
           <div class="flex items-center justify-between pb-3 border-b border-[var(--border)] flex-wrap gap-2">
             <div>
               <div class="flex items-center gap-2">
-                <span class="text-base font-bold text-blue-500">🔥 V9.9 旗艦動態擴口 (MES)</span>
+                <span class="text-base font-bold text-blue-500">🔥 V12.1 雙系統旗艦核心 (MES)</span>
                 <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20" id="v43-contract-badge">
                   CME MESZ6
                 </span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/15 text-blue-400 border border-blue-500/25">
+                  核心池 (100% 資金)
+                </span>
               </div>
               <div class="text-[11px] text-[var(--muted-foreground)] mt-0.5">
-                年化 27.2% ｜ 最大回撤 13.3% ｜ 卡瑪 2.05 ｜ 10年真實回測弱點修復 ｜ MES 60% 優先
+                年化 70.1% ｜ 最大回撤 8.5% ｜ 夏普 4.52 ｜ 16H箱體 ＋ S2恐慌反彈 ｜ 5M原價限價 ｜ 36h時間止損
               </div>
             </div>
 
@@ -368,21 +598,21 @@
             </div>
           </div>
 
-          <!-- 三梯次分注止賺規劃 (50% / 25% / 25%) -->
+          <!-- 三梯次分注止賺規劃 (TP1 1.5R / TP2 2.8R / Runner 4.0R) -->
           <div class="p-3 rounded-xl bg-[var(--background)]/50 border border-[var(--border)] space-y-1.5">
             <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold text-[var(--foreground)]">V9.9 弱點優化三梯次獲利收割 (整數自適應)</span>
+              <span class="font-semibold text-[var(--foreground)]">V12.1 三梯次獲利收割 (TP1 1.50R / TP2 2.80R / Runner 4.00R)</span>
               <span class="text-[10px] text-blue-400 font-mono" id="v43-tranche-summary">等待信號</span>
             </div>
             <div class="w-full bg-[var(--border)] h-2 rounded-full overflow-hidden flex">
-              <div class="bg-emerald-500 h-full w-1/2" title="TP1: 50%"></div>
-              <div class="bg-blue-500 h-full w-1/4" title="TP2: 25%"></div>
-              <div class="bg-indigo-500 h-full w-1/4" title="Runner: 25%"></div>
+              <div class="bg-emerald-500 h-full w-1/3" title="TP1: 1.50R (1/3)"></div>
+              <div class="bg-blue-500 h-full w-1/3" title="TP2: 2.80R (1/3)"></div>
+              <div class="bg-indigo-500 h-full w-1/3" title="Runner: 4.00R (1/3)"></div>
             </div>
             <div class="text-[11px] text-[var(--muted-foreground)] flex justify-between pt-0.5">
-              <span>梯次 A: TP1 (50%)</span>
-              <span>梯次 B: TP2 (25%)</span>
-              <span>梯次 C: 1.9R Trailing (25%)</span>
+              <span>梯次 A: TP1 (1.50R 減倉1/3)</span>
+              <span>梯次 B: TP2 (2.80R 減倉1/3)</span>
+              <span>梯次 C: Runner 4.00R (0.55 Trailing)</span>
             </div>
           </div>
 
@@ -403,7 +633,7 @@
       </div>
 
       <!-- ================================================================== -->
-      <!-- 右欄：⚡ V9.9 弱點優化旗艦策略 (MNQ 40%) -->
+      <!-- 右欄：⚡ V12.1 MNQ 監控休眠池 (0% 資金分配) (支援摺疊) -->
       <!-- ================================================================== -->
       <div class="space-y-4">
         <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
@@ -412,20 +642,27 @@
           <div class="flex items-center justify-between pb-3 border-b border-[var(--border)] flex-wrap gap-2">
             <div>
               <div class="flex items-center gap-2">
-                <span class="text-base font-bold text-emerald-500">⚡ V9.9 旗艦動態擴口 (MNQ)</span>
+                <span class="text-base font-bold text-emerald-500">⚡ V12.1 MNQ 監控休眠池 (待命)</span>
                 <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" id="v50-contract-badge">
                   CME MNQZ6
                 </span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-500/15 text-slate-400 border border-slate-500/25">
+                  休眠池 (0% 資金)
+                </span>
               </div>
               <div class="text-[11px] text-[var(--muted-foreground)] mt-0.5">
-                年化 27.2% ｜ 最大回撤 13.3% ｜ 卡瑪 2.05 ｜ VWAP+ADX 動量共振 ｜ MNQ 40% 順勢
+                依 V12.1 官方規範，資金 100% 集中於 MES/ES 旗艦核心池；MNQ 保持實時報價與指標監控，不開新倉
               </div>
             </div>
 
-            <!-- V5.0 獨立控制組 -->
+            <!-- V5.0 獨立控制組 & 摺疊按鈕 -->
             <div class="flex items-center gap-1.5">
+              <button id="btn-toggle-mnq-collapse" onclick="toggleMnqCollapse()" class="px-2.5 py-1 rounded-lg bg-[var(--accent)] hover:opacity-90 text-[var(--foreground)] border border-[var(--border)] text-xs font-bold transition-all active:scale-95 flex items-center gap-1" title="摺疊或展開 MNQ 區塊">
+                <span id="mnq-collapse-icon">▲</span>
+                <span id="mnq-collapse-text">收起 MNQ</span>
+              </button>
               <button id="btn-toggle-v50" onclick="toggleV50Trading()" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 text-xs font-bold transition-all active:scale-95">
-                <span id="btn-toggle-v50-text">運作中</span>
+                <span id="btn-toggle-v50-text">休眠中</span>
               </button>
               <button onclick="emergencyFlatV50()" class="px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 border border-rose-500/30 text-xs font-bold transition-all active:scale-95">
                 平倉 MNQ
@@ -433,73 +670,87 @@
             </div>
           </div>
 
-          <!-- 即時報價卡片 -->
-          <div class="flex items-center justify-between p-2.5 rounded-xl bg-[var(--background)]/70 border border-[var(--border)] text-xs font-mono">
-            <div>
-              <span class="text-[var(--muted-foreground)]">MNQ 即時市價:</span>
-              <span class="font-bold text-emerald-500 text-sm ml-1" id="v50-market-price">-</span>
+          <!-- 摺疊時顯示的微縮橫條 -->
+          <div id="mnq-compact-strip" class="hidden p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)] flex items-center justify-between text-xs">
+            <div class="flex items-center gap-3 font-mono">
+              <span class="text-[var(--muted-foreground)]">MNQ 市價:</span>
+              <span class="font-bold text-emerald-500 text-sm" id="compact-mnq-price">-</span>
+              <span class="text-[var(--muted-foreground)] text-[11px]">(買: <b class="text-emerald-500" id="compact-mnq-bid">-</b> / 賣: <b class="text-rose-500" id="compact-mnq-ask">-</b>)</span>
             </div>
-            <div class="flex items-center gap-3 text-[11px] text-[var(--muted-foreground)]">
-              <span>買: <b class="text-emerald-500" id="v50-bid">-</b></span>
-              <span>賣: <b class="text-rose-500" id="v50-ask">-</b></span>
-            </div>
-          </div>
-
-          <!-- V5.0 持倉詳細數據格 (2x3) -->
-          <div class="grid grid-cols-2 gap-2.5">
-            <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
-              <div class="text-[11px] text-[var(--muted-foreground)]">持倉方向</div>
-              <div class="text-sm font-bold text-[var(--muted-foreground)] mt-1" id="v50-pos-dir">⚪ 無持倉</div>
-            </div>
-            <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
-              <div class="text-[11px] text-[var(--muted-foreground)]">合約張數</div>
-              <div class="text-sm font-bold text-[var(--foreground)] mt-1 font-mono" id="v50-pos-qty">0 口</div>
-            </div>
-            <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
-              <div class="text-[11px] text-[var(--muted-foreground)]">開倉均價 (Entry)</div>
-              <div class="text-sm font-bold text-[var(--foreground)] mt-1 font-mono" id="v50-pos-entry">-</div>
-            </div>
-            <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
-              <div class="text-[11px] text-[var(--muted-foreground)]">未實現損益 (HKD)</div>
-              <div class="text-sm font-bold text-[var(--muted-foreground)] mt-1 font-mono" id="v50-pos-pnl">HK$ 0.00</div>
-            </div>
-            <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
-              <div class="text-[11px] text-[var(--muted-foreground)]">CME 原生止蝕</div>
-              <div class="text-sm font-bold text-rose-500 mt-1 font-mono" id="v50-pos-sl">-</div>
-            </div>
-            <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
-              <div class="text-[11px] text-[var(--muted-foreground)]">VWAP 順勢濾網</div>
-              <div class="text-sm font-bold text-emerald-500 mt-1" id="v50-vwap-status">🟢 順勢監控中</div>
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-500/15 text-slate-400 border border-slate-500/25">0% 權重 (專注 MES)</span>
+              <button onclick="toggleMnqCollapse()" class="text-xs text-blue-500 hover:underline font-bold font-sans">展開詳細 ▼</button>
             </div>
           </div>
 
-          <!-- 不對稱梯次收割 (60% / 25% / 15%) -->
-          <div class="p-3 rounded-xl bg-[var(--background)]/50 border border-[var(--border)] space-y-1.5">
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold text-[var(--foreground)]">V9.9 弱點優化三梯次獲利收割 (整數自適應)</span>
-              <span class="text-[10px] text-emerald-400 font-mono" id="v50-tranche-summary">等待信號</span>
+          <!-- MNQ 詳細內容區塊 (摺疊時隱藏) -->
+          <div id="mnq-card-body" class="space-y-4">
+            <!-- 即時報價卡片 -->
+            <div class="flex items-center justify-between p-2.5 rounded-xl bg-[var(--background)]/70 border border-[var(--border)] text-xs font-mono">
+              <div>
+                <span class="text-[var(--muted-foreground)]">MNQ 即時市價:</span>
+                <span class="font-bold text-emerald-500 text-sm ml-1" id="v50-market-price">-</span>
+              </div>
+              <div class="flex items-center gap-3 text-[11px] text-[var(--muted-foreground)]">
+                <span>買: <b class="text-emerald-500" id="v50-bid">-</b></span>
+                <span>賣: <b class="text-rose-500" id="v50-ask">-</b></span>
+              </div>
             </div>
-            <div class="w-full bg-[var(--border)] h-2 rounded-full overflow-hidden flex">
-              <div class="bg-emerald-500 h-full" style="width: 60%" title="TP1: 60%"></div>
-              <div class="bg-teal-500 h-full" style="width: 25%" title="TP2: 25%"></div>
-              <div class="bg-cyan-500 h-full" style="width: 15%" title="TP3: 15%"></div>
-            </div>
-            <div class="text-[11px] text-[var(--muted-foreground)] flex justify-between pt-0.5">
-              <span>梯次 A: TP1 (60% 快速鎖定)</span>
-              <span>梯次 B: TP2 (25%)</span>
-              <span>梯次 C: TP3 (15% 擴大戰果)</span>
-            </div>
-          </div>
 
-          <!-- MNQ 生效中掛單情況 -->
-          <div class="space-y-2">
-            <div class="flex items-center justify-between text-xs font-semibold">
-              <span class="text-[var(--foreground)]">🛡️ MNQ 生效掛單 (Bracket Orders)</span>
-              <span class="text-emerald-500 font-mono" id="v50-orders-count">0 筆</span>
+            <!-- V5.0 持倉詳細數據格 (2x3) -->
+            <div class="grid grid-cols-2 gap-2.5">
+              <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
+                <div class="text-[11px] text-[var(--muted-foreground)]">持倉方向</div>
+                <div class="text-sm font-bold text-[var(--muted-foreground)] mt-1" id="v50-pos-dir">⚪ 無持倉</div>
+              </div>
+              <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
+                <div class="text-[11px] text-[var(--muted-foreground)]">合約張數</div>
+                <div class="text-sm font-bold text-[var(--foreground)] mt-1 font-mono" id="v50-pos-qty">0 口</div>
+              </div>
+              <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
+                <div class="text-[11px] text-[var(--muted-foreground)]">開倉均價 (Entry)</div>
+                <div class="text-sm font-bold text-[var(--foreground)] mt-1 font-mono" id="v50-pos-entry">-</div>
+              </div>
+              <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
+                <div class="text-[11px] text-[var(--muted-foreground)]">未實現損益 (HKD)</div>
+                <div class="text-sm font-bold text-[var(--muted-foreground)] mt-1 font-mono" id="v50-pos-pnl">HK$ 0.00</div>
+              </div>
+              <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
+                <div class="text-[11px] text-[var(--muted-foreground)]">CME 原生止蝕</div>
+                <div class="text-sm font-bold text-rose-500 mt-1 font-mono" id="v50-pos-sl">-</div>
+              </div>
+              <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
+                <div class="text-[11px] text-[var(--muted-foreground)]">監控狀態</div>
+                <div class="text-sm font-bold text-slate-400 mt-1" id="v50-vwap-status">⚪ 休眠監控中</div>
+              </div>
             </div>
-            <div id="v50-orders-list" class="space-y-1.5 text-xs">
-              <div class="p-3 rounded-xl bg-[var(--background)]/50 border border-[var(--border)] text-center text-[var(--muted-foreground)]">
-                ⚪ 目前無排隊掛單（全天候監控進場訊號）
+
+            <!-- V12.1 資金配置說明 -->
+            <div class="p-3 rounded-xl bg-[var(--background)]/50 border border-[var(--border)] space-y-1.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-semibold text-[var(--foreground)]">V12.1 資金分配架構 (集中優先於 MES/ES)</span>
+                <span class="text-[10px] text-emerald-400 font-mono" id="v50-tranche-summary">休眠池 (0%)</span>
+              </div>
+              <div class="w-full bg-[var(--border)] h-2 rounded-full overflow-hidden flex">
+                <div class="bg-blue-500 h-full w-full" title="MES 核心池: 100%"></div>
+              </div>
+              <div class="text-[11px] text-[var(--muted-foreground)] flex justify-between pt-0.5">
+                <span>MES/ES 雙系統核心 (100%)</span>
+                <span>MNQ 休眠待命 (0%)</span>
+                <span>資金零碎片化</span>
+              </div>
+            </div>
+
+            <!-- MNQ 生效中掛單情況 -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between text-xs font-semibold">
+                <span class="text-[var(--foreground)]">🛡️ MNQ 生效掛單 (Bracket Orders)</span>
+                <span class="text-emerald-500 font-mono" id="v50-orders-count">0 筆</span>
+              </div>
+              <div id="v50-orders-list" class="space-y-1.5 text-xs">
+                <div class="p-3 rounded-xl bg-[var(--background)]/50 border border-[var(--border)] text-center text-[var(--muted-foreground)]">
+                  ⚪ 目前無排隊掛單（休眠監控中）
+                </div>
               </div>
             </div>
           </div>
@@ -524,7 +775,7 @@
             </span>
           </div>
           <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
-            實時同步 CME MES 與 CME MNQ (V9.9 弱點優化實盤接管) 官方成交流水 • 零模擬假數據
+            實時同步 CME MES (V12.1 雙系統旗艦) 與 CME MNQ (休眠監控池) 官方成交流水 • 零模擬假數據
           </p>
         </div>
 
@@ -565,9 +816,9 @@
               <td colspan="8" class="py-12 text-center">
                 <div class="max-w-md mx-auto space-y-2">
                   <div class="text-2xl">🏛️</div>
-                  <div class="text-sm font-bold text-[var(--foreground)]">V9.9 弱點優化引擎連線待命中</div>
+                  <div class="text-sm font-bold text-[var(--foreground)]">V12.1 雙系統旗艦引擎連線待命中</div>
                   <div class="text-xs text-[var(--muted-foreground)] leading-relaxed">
-                    尚未有今日平倉紀錄。V9.9 策略已鎖定 CME MES 及 CME MNQ 主力合約，一旦觸發信號將自動向 IBKR 下發真實委託。
+                    尚未有今日平倉紀錄。V12.1 策略已鎖定 CME MES 主力合約（16H箱體 ＋ S2恐慌極值雙引擎），一旦觸發信號將自動向 IBKR 下發 5M 原價限價委託。
                   </div>
                 </div>
               </td>
@@ -831,12 +1082,12 @@
 
     // 5. 單平 MES
     function emergencyFlatV43() {
-      executeManualClose('MES', 'MES (V9.9)');
+      executeManualClose('MES', 'MES (V12.1)');
     }
 
     // 6. 單平 MNQ
     function emergencyFlatV50() {
-      executeManualClose('MNQ', 'MNQ (V9.9)');
+      executeManualClose('MNQ', 'MNQ (V12.1)');
     }
 
     // 手機端 QR Code 監控彈窗控制 (支援內網 Wi-Fi + 外出 Cloudflare 公網切換)
@@ -1136,9 +1387,9 @@
           <td colspan="8" class="py-12 text-center">
             <div class="max-w-md mx-auto space-y-2">
               <div class="text-2xl">🏛️</div>
-              <div class="text-sm font-bold text-[var(--foreground)]">V9.9 弱點優化引擎連線待命中</div>
+              <div class="text-sm font-bold text-[var(--foreground)]">V12.1 雙系統旗艦引擎連線待命中</div>
               <div class="text-xs text-[var(--muted-foreground)] leading-relaxed">
-                尚未有此篩選條件下的成交紀錄。V9.9 系統正全天候監控 CME MES 及 CME MNQ 訊號。
+                尚未有此篩選條件下的成交紀錄。V12.1 系統正全天候持續掃描 CME MES 雙系統訊號。
               </div>
             </div>
           </td>
@@ -1152,8 +1403,8 @@
         const hasClose = closeOrders.length > 0;
         const sym = String(g.symbol || 'MES').toUpperCase();
         const symBadge = sym.includes('MNQ')
-          ? '<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-indigo-500/15 text-indigo-400 border border-indigo-500/30">⚡ V9.9 MNQ</span>'
-          : '<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">🔥 V9.9 MES</span>';
+          ? '<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-indigo-500/15 text-indigo-400 border border-indigo-500/30">⚡ V12.1 MNQ</span>'
+          : '<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">🔥 V12.1 MES</span>';
 
         const dirBadge = g.direction === 'LONG'
           ? '<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">好倉 LONG</span>'
@@ -1283,6 +1534,90 @@
         `;
         container.appendChild(card);
       });
+    }
+
+    function toggleKpiCollapse() {
+      const container = document.getElementById('kpi-cards-container');
+      const strip = document.getElementById('kpi-compact-strip');
+      const text = document.getElementById('kpi-collapse-text');
+      const icon = document.getElementById('kpi-collapse-icon');
+      if (!container || !strip) return;
+      const isHidden = container.classList.contains('hidden');
+      if (isHidden) {
+        container.classList.remove('hidden');
+        strip.classList.add('hidden');
+        if (text) text.innerText = '收起指標卡';
+        if (icon) icon.style.transform = 'rotate(0deg)';
+        localStorage.setItem('dashboard_kpi_collapsed', 'false');
+      } else {
+        container.classList.add('hidden');
+        strip.classList.remove('hidden');
+        if (text) text.innerText = '展開指標卡';
+        if (icon) icon.style.transform = 'rotate(180deg)';
+        localStorage.setItem('dashboard_kpi_collapsed', 'true');
+      }
+    }
+
+    function initKpiCollapseState() {
+      const isCollapsed = localStorage.getItem('dashboard_kpi_collapsed') === 'true';
+      const container = document.getElementById('kpi-cards-container');
+      const strip = document.getElementById('kpi-compact-strip');
+      const text = document.getElementById('kpi-collapse-text');
+      const icon = document.getElementById('kpi-collapse-icon');
+      if (!container || !strip) return;
+      if (isCollapsed) {
+        container.classList.add('hidden');
+        strip.classList.remove('hidden');
+        if (text) text.innerText = '展開指標卡';
+        if (icon) icon.style.transform = 'rotate(180deg)';
+      } else {
+        container.classList.remove('hidden');
+        strip.classList.add('hidden');
+        if (text) text.innerText = '收起指標卡';
+        if (icon) icon.style.transform = 'rotate(0deg)';
+      }
+    }
+
+    function toggleMnqCollapse() {
+      const body = document.getElementById('mnq-card-body');
+      const strip = document.getElementById('mnq-compact-strip');
+      const text = document.getElementById('mnq-collapse-text');
+      const icon = document.getElementById('mnq-collapse-icon');
+      if (!body || !strip) return;
+      const isHidden = body.classList.contains('hidden');
+      if (isHidden) {
+        body.classList.remove('hidden');
+        strip.classList.add('hidden');
+        if (text) text.innerText = '收起 MNQ';
+        if (icon) icon.style.transform = 'rotate(0deg)';
+        localStorage.setItem('dashboard_mnq_collapsed', 'false');
+      } else {
+        body.classList.add('hidden');
+        strip.classList.remove('hidden');
+        if (text) text.innerText = '展開 MNQ';
+        if (icon) icon.style.transform = 'rotate(180deg)';
+        localStorage.setItem('dashboard_mnq_collapsed', 'true');
+      }
+    }
+
+    function initMnqCollapseState() {
+      const isCollapsed = localStorage.getItem('dashboard_mnq_collapsed') === 'true';
+      const body = document.getElementById('mnq-card-body');
+      const strip = document.getElementById('mnq-compact-strip');
+      const text = document.getElementById('mnq-collapse-text');
+      const icon = document.getElementById('mnq-collapse-icon');
+      if (!body || !strip) return;
+      if (isCollapsed) {
+        body.classList.add('hidden');
+        strip.classList.remove('hidden');
+        if (text) text.innerText = '展開 MNQ';
+        if (icon) icon.style.transform = 'rotate(180deg)';
+      } else {
+        body.classList.remove('hidden');
+        strip.classList.add('hidden');
+        if (text) text.innerText = '收起 MNQ';
+        if (icon) icon.style.transform = 'rotate(0deg)';
+      }
     }
 
     function refreshData() {
@@ -1618,6 +1953,164 @@
         if (totCountEl) totCountEl.innerText = `${LIVE_PAIRED_TRADES.length} 組 (${trades.length} 筆)`;
         renderTable();
 
+        // 8. 狀態欄與 MNQ 微縮緊湊條數值更新
+        const cBal = document.getElementById('compact-account-balance');
+        if (cBal && data.equity !== undefined) cBal.innerText = `${currPrefix} ${data.equity.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+        const cAvail = document.getElementById('compact-available-funds');
+        if (cAvail && data.available_funds !== undefined) cAvail.innerText = `${currPrefix} ${data.available_funds.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+        const cMargin = document.getElementById('compact-margin-req');
+        if (cMargin && data.margin_requirement !== undefined) cMargin.innerText = `${currPrefix} ${data.margin_requirement.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+        const cReal = document.getElementById('compact-realized-pnl');
+        if (cReal) {
+          const rHkd = data.realized_pnl_hkd !== undefined ? (Number(data.realized_pnl_hkd) || 0) : (curr === 'HKD' ? (Number(data.realized_pnl) || 0) : (Number(data.realized_pnl) || 0) * fxRate);
+          cReal.innerText = formatSignedHkd(rHkd);
+          cReal.className = rHkd > 0 ? 'font-bold text-emerald-500' : (rHkd < 0 ? 'font-bold text-rose-500' : 'font-bold text-[var(--foreground)]');
+        }
+        const cUnreal = document.getElementById('compact-unrealized-pnl');
+        if (cUnreal) {
+          cUnreal.innerText = formatSignedHkd(totalUnrealizedHkd);
+          cUnreal.className = totalUnrealizedHkd > 0 ? 'font-bold text-emerald-500' : (totalUnrealizedHkd < 0 ? 'font-bold text-rose-500' : 'font-bold text-[var(--foreground)]');
+        }
+        if (v50) {
+          const cMnqP = document.getElementById('compact-mnq-price');
+          if (cMnqP && v50.current_price > 0) cMnqP.innerText = v50.current_price.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+          const cMnqB = document.getElementById('compact-mnq-bid');
+          if (cMnqB && v50.bid > 0) cMnqB.innerText = v50.bid.toFixed(2);
+          const cMnqA = document.getElementById('compact-mnq-ask');
+          if (cMnqA && v50.ask > 0) cMnqA.innerText = v50.ask.toFixed(2);
+        }
+
+        // 9. 實時策略偵測狀態與開平倉就緒矩陣更新 (Live Telemetry Matrix)
+        const tele = data.live_telemetry;
+        if (tele) {
+          if (tele.market_price) {
+            const pEl = document.getElementById('tele-market-price');
+            if (pEl) pEl.innerText = Number(tele.market_price).toFixed(2);
+          }
+          if (tele.et_time) {
+            const tEl = document.getElementById('telemetry-et-time');
+            if (tEl) tEl.innerText = tele.et_time;
+          }
+          const dzBadge = document.getElementById('tele-deadzone-badge');
+          if (dzBadge) {
+            if (tele.is_dead_zone) {
+              dzBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30';
+              dzBadge.innerText = '⚠️ 盤後沉寂期 (16:00-19:59 ET)';
+            } else {
+              dzBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+              dzBadge.innerText = '🟢 活躍交易時段 (允許開倉)';
+            }
+          }
+          if (tele.indicators) {
+            const ind = tele.indicators;
+            const atrEl = document.getElementById('tele-atr');
+            if (atrEl) atrEl.innerText = ind.atr_1h ? Number(ind.atr_1h).toFixed(2) : '--';
+            const adxEl = document.getElementById('tele-adx');
+            if (adxEl) {
+              adxEl.innerText = ind.adx_1h ? Number(ind.adx_1h).toFixed(1) : '--';
+              adxEl.className = Number(ind.adx_1h) <= 22 ? 'text-base font-bold text-emerald-400 mt-1' : 'text-base font-bold text-amber-400 mt-1';
+            }
+            const rsiEl = document.getElementById('tele-rsi2');
+            if (rsiEl) {
+              rsiEl.innerText = ind.rsi2_1h ? Number(ind.rsi2_1h).toFixed(1) : '--';
+              rsiEl.className = Number(ind.rsi2_1h) <= 6 ? 'text-base font-bold text-rose-400 mt-1' : 'text-base font-bold text-[var(--foreground)] mt-1';
+            }
+            const boxRangeEl = document.getElementById('tele-box-range');
+            if (boxRangeEl) {
+              boxRangeEl.innerText = `${ind.box_16h_low ? Number(ind.box_16h_low).toFixed(1) : '--'} ~ ${ind.box_16h_high ? Number(ind.box_16h_high).toFixed(1) : '--'}`;
+            }
+            const boxWEl = document.getElementById('tele-box-width');
+            if (boxWEl) {
+              boxWEl.innerText = `${ind.box_width_atr ? Number(ind.box_width_atr).toFixed(1) : '--'}x ATR`;
+            }
+            const boxWStat = document.getElementById('tele-box-width-status');
+            if (boxWStat) {
+              boxWStat.innerText = Number(ind.box_width_atr) >= 2.5 ? '🟢 空間充裕 (>=2.5x)' : '🟡 空間狹窄 (<2.5x)';
+            }
+          }
+          if (tele.s1_box) {
+            const s1 = tele.s1_box;
+            const s1Pill = document.getElementById('s1-status-pill');
+            if (s1Pill) {
+              s1Pill.innerText = s1.status_label || (s1.ready ? '🟢 準備開火' : '🟡 巡航等待中');
+              s1Pill.className = s1.ready
+                ? 'px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 animate-pulse'
+                : 'px-2 py-0.5 rounded-full text-xs font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30';
+            }
+            const s1Adx = document.getElementById('s1-cond-adx');
+            if (s1Adx && s1.adx_cond) {
+              s1Adx.innerText = `${s1.adx_cond.current} (${s1.adx_cond.pass ? '🟢 盤整符合' : '🔴 趨勢過強 >22'})`;
+              s1Adx.className = s1.adx_cond.pass ? 'font-mono font-bold text-emerald-400' : 'font-mono font-bold text-amber-400';
+            }
+            const s1Width = document.getElementById('s1-cond-width');
+            if (s1Width && s1.width_cond) {
+              s1Width.innerText = `${s1.width_cond.current} (${s1.width_cond.pass ? '🟢 空間達標' : '🟡 空間過窄'})`;
+              s1Width.className = s1.width_cond.pass ? 'font-mono font-bold text-emerald-400' : 'font-mono font-bold text-amber-400';
+            }
+            const s1Bound = document.getElementById('s1-cond-boundary');
+            if (s1Bound && s1.boundary_cond) {
+              s1Bound.innerText = s1.boundary_cond.desc;
+              s1Bound.className = s1.boundary_cond.pass ? 'font-mono font-bold text-right text-emerald-400' : 'font-mono font-bold text-right text-amber-400';
+            }
+            const s1Dz = document.getElementById('s1-cond-deadzone');
+            if (s1Dz) {
+              s1Dz.innerText = tele.is_dead_zone ? '⚠️ 沉寂期中' : '🟢 時段合格';
+              s1Dz.className = tele.is_dead_zone ? 'font-mono font-bold text-rose-400' : 'font-mono font-bold text-emerald-400';
+            }
+          }
+          if (tele.s2_panic) {
+            const s2 = tele.s2_panic;
+            const s2Pill = document.getElementById('s2-status-pill');
+            if (s2Pill) {
+              s2Pill.innerText = s2.status_label || '⚪ 常態監控中 (無恐慌)';
+              s2Pill.className = s2.ready
+                ? 'px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 animate-pulse'
+                : 'px-2 py-0.5 rounded-full text-xs font-bold bg-slate-500/15 text-slate-400 border border-slate-500/30';
+            }
+            const s2Rsi = document.getElementById('s2-cond-rsi');
+            if (s2Rsi && s2.rsi2_cond) {
+              s2Rsi.innerText = `${s2.rsi2_cond.current} (${s2.rsi2_cond.pass ? '🟢 恐慌觸底' : '⚪ 常態波幅 >6'})`;
+              s2Rsi.className = s2.rsi2_cond.pass ? 'font-mono font-bold text-emerald-400' : 'font-mono font-bold text-slate-400';
+            }
+            const s2Adx = document.getElementById('s2-cond-adx');
+            if (s2Adx && s2.adx_cond) {
+              s2Adx.innerText = `${s2.adx_cond.current} (${s2.adx_cond.pass ? '🟢 動能符合' : '⚪ 動能不足'})`;
+              s2Adx.className = s2.adx_cond.pass ? 'font-mono font-bold text-emerald-400' : 'font-mono font-bold text-slate-400';
+            }
+          }
+          if (tele.position_status) {
+            const pos = tele.position_status;
+            const posBanner = document.getElementById('tele-active-pos-banner');
+            if (posBanner) {
+              if (pos.has_position) {
+                const dirTxt = pos.direction === 'LONG' ? '🟢 做多 (LONG)' : '🔴 做空 (SHORT)';
+                posBanner.innerHTML = `
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-bold text-blue-400">🔥 當前運作持倉: ${pos.symbol} ${pos.contracts}口 ${dirTxt} @ ${pos.entry_price.toFixed(2)}</span>
+                    <span class="font-mono text-xs">浮動損益: <b class="${pos.unrealized_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${pos.unrealized_pnl >= 0 ? '+' : ''}$${pos.unrealized_pnl.toFixed(2)} USD</b></span>
+                  </div>
+                  <div class="text-xs text-[var(--muted-foreground)] flex flex-wrap gap-4 pt-1 font-mono">
+                    <span>已持倉: <b>${pos.hold_hours} 小時</b></span>
+                    <span>36h 硬止損倒數: <b class="text-amber-400">${pos.hours_until_time_stop} 小時</b></span>
+                    <span>當前止損: <b>${pos.current_sl ? pos.current_sl.toFixed(2) : '-'}</b></span>
+                    <span>保本/Trailing: <b>${pos.trailing_active ? '⚡ Trailing 追蹤' : (pos.be_active ? '🛡️ 保本生效' : '初始保護')}</b></span>
+                  </div>
+                `;
+              } else {
+                posBanner.innerHTML = `
+                  <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span class="font-bold text-[var(--foreground)]">目前持倉狀態：全空倉待命中</span>
+                  </div>
+                  <div class="text-xs text-[var(--muted-foreground)] mt-1">
+                    雙引擎正全天候持續掃描 1H / 5M 結構；一旦 S1 箱體觸及邊緣或 S2 出現超跌恐慌，系統將自動送出 5M 原價限價單進行精準捕捉。
+                  </div>
+                `;
+              }
+            }
+          }
+        }
+
       } catch (e) {
         // 離線靜態防禦
       }
@@ -1853,8 +2346,10 @@
       gridEl.innerHTML = html;
     }
 
-    // 每 2 秒自動拉取
+    // 每 2 秒自動拉取與狀態初始化
     updatePinButtonUI();
+    initKpiCollapseState();
+    initMnqCollapseState();
     setInterval(pollTradeStatus, 2000);
     setInterval(() => loadPnlCalendar(CALENDAR_MONTH), 30000);
     pollTradeStatus();
@@ -2078,7 +2573,7 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 shadow-sm">
               <div class="flex items-center justify-between text-xs mb-2">
-                <span class="font-bold text-blue-500">🛡️ V9.9 弱點優化版 (MES 60% 優先)</span>
+                <span class="font-bold text-blue-500">🛡️ V12.1 雙系統旗艦 (MES 100% 核心)</span>
                 <span class="text-xs font-mono font-bold">${(sb.v43_mes?.trades_count || 0)} 筆成交</span>
               </div>
               <div class="text-xl font-black font-mono ${(sb.v43_mes?.net_pnl || 0) >= 0 ? 'text-emerald-500' : 'text-rose-500'}">
@@ -2092,7 +2587,7 @@
 
             <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 shadow-sm">
               <div class="flex items-center justify-between text-xs mb-2">
-                <span class="font-bold text-emerald-500">⚡ V9.9 弱點優化版 (MNQ 40% 順勢)</span>
+                <span class="font-bold text-emerald-500">⚡ V12.1 監控休眠池 (MNQ 0% 待命)</span>
                 <span class="text-xs font-mono font-bold">${(sb.v50_mnq?.trades_count || 0)} 筆成交</span>
               </div>
               <div class="text-xl font-black font-mono ${(sb.v50_mnq?.net_pnl || 0) >= 0 ? 'text-emerald-500' : 'text-rose-500'}">
@@ -2654,7 +3149,7 @@
         const res = await fetch(`/api/version?check=${manual ? 1 : 0}&_t=` + Date.now());
         if (!res.ok) return;
         const info = await res.json();
-        const verLabel = info.tag || `v${info.version || '9.9.0'}`;
+        const verLabel = info.tag || `v${info.version || '12.1.0'}`;
         const commitSuffix = info.commit ? ` (${info.commit})` : '';
         if (badge) {
           if (info.update_available && info.latest_tag) {
@@ -2679,7 +3174,7 @@
           }
         }
       } catch (e) {
-        if (manual && badge) badge.innerText = 'v9.9.0';
+        if (manual && badge) badge.innerText = 'v12.1.0';
       }
     }
     checkAppUpdates(false);

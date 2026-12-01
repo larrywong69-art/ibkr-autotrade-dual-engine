@@ -1,0 +1,137 @@
+{
+  "id": "v12.1_official",
+  "version": "12.1-OFFICIAL (V12.1-D)",
+  "base_version": "v12.0_official (V11.1 + S2.1)",
+  "name": "V12.1 正式定版（V12.1-D）— 全天候雙系統高周轉＋36h時間止損＋避收盤黑洞",
+  "architecture": "在 V12.0 雙系統（V11.1 16H 箱體 ＋ S2.1 恐慌極值反彈）與相同資金上限（1.0%+1.0%、封頂 60 口 MES、滿 10 口轉 1 口 ES、5M 原價限價 300s 撤單、DD 8%/12% 減速閥）下，升級三項經 692,838 根 5M 真實 K 線實證的純參數：高周轉停利 (1.5R / 2.8R / 4.0R)、36 小時時間止損、避開美東 ET 16:00–19:59 流動性黑洞。",
+  "active_risk_profile": "conservative_1_0_1_0",
+  "risk_profiles": {
+    "conservative_1_0_1_0": {
+      "label": "穩健合體 (1.0% + 1.0%, 封頂 60 口 MES)",
+      "s1_risk_pct": 0.01,
+      "s2_risk_pct": 0.01
+    },
+    "standard_1_2_1_0": {
+      "label": "標準合體 (1.2% + 1.0%, 封頂 60 口 MES)",
+      "s1_risk_pct": 0.012,
+      "s2_risk_pct": 0.01
+    }
+  },
+  "instrument": {
+    "micro_symbol": "MES",
+    "full_symbol": "ES",
+    "tick_size": 0.25,
+    "point_multiplier": 5.0,
+    "margin_per_micro": 2400.0,
+    "max_micro_contracts_cap": 60,
+    "margin_usage_cap_pct": 0.65,
+    "auto_upgrade_to_full_contract": {
+      "enabled": true,
+      "full_symbol": "ES",
+      "ratio": 10,
+      "note": "每滿 10 口 MES 自動升級為 1 口 ES 節省佣金與滑價"
+    }
+  },
+  "entry_execution": {
+    "order_type": "LIMIT",
+    "limit_price_source": "SIGNAL_1H_CLOSE",
+    "offset_pts": 0.0,
+    "timeout_seconds": 300,
+    "on_timeout": "CANCEL_NO_CHASE",
+    "skip_et_hours": [
+      16,
+      17,
+      18,
+      19
+    ],
+    "skip_et_hours_note": "避開美東 16:00–19:59 收盤與 Globex 剛開盤低流動性黑洞"
+  },
+  "position_management": {
+    "max_hold_hours": 36.0,
+    "on_max_hold": "MARKET_CLOSE_REMAINING",
+    "tranche_weights": {
+      "tp1": 0.25,
+      "tp2": 0.25,
+      "runner": 0.5
+    }
+  },
+  "subsystems": {
+    "S1_V11_1_BOX": {
+      "enabled": true,
+      "name": "V11.1 16H 箱體反彈（震盪盤主力）",
+      "direction_allowed": [
+        "LONG",
+        "SHORT"
+      ],
+      "skip_asia_short": true,
+      "r2_box_lookback": 16,
+      "r2_edge_atr_buffer": 0.1,
+      "r2_max_adx_filter": 22.0,
+      "min_box_width_atr": 2.5,
+      "sl_atr_mult": 1.2,
+      "min_sl_pct_of_price": 0.0025,
+      "min_sl_golden_pts": 7.0,
+      "min_sl_offpeak_pts": 5.5,
+      "tp1_r": 1.5,
+      "tp2_r": 2.8,
+      "runner_r": 4.0,
+      "tp1_reduce_sl_r": -0.2,
+      "delay_breakeven_to_tp2": true,
+      "breakeven_buffer_pts": 0.75,
+      "trail_after_tp2_coeff": 0.55,
+      "trail_min_gap_pts": 2.0
+    },
+    "S2_S2_1_PANIC": {
+      "enabled": true,
+      "name": "S2.1 (S2-R2 正式版) 日線牛市恐慌極值反彈（急殺/趨勢補位）",
+      "direction_allowed": [
+        "LONG"
+      ],
+      "daily_trend_ema_span": 50,
+      "rsi2_prev_max": 6.0,
+      "adx14_min": 15.0,
+      "require_green_bar": true,
+      "min_close_pos_in_bar": 0.55,
+      "sl_atr_mult": 1.3,
+      "min_sl_pct_of_price": 0.0025,
+      "min_sl_golden_pts": 7.0,
+      "min_sl_offpeak_pts": 5.5,
+      "tp1_r": 1.5,
+      "tp2_r": 2.8,
+      "runner_r": 4.0,
+      "tp1_reduce_sl_r": -0.2,
+      "delay_breakeven_to_tp2": true,
+      "breakeven_buffer_pts": 0.75,
+      "trail_after_tp2_coeff": 0.55,
+      "trail_min_gap_pts": 2.0
+    }
+  },
+  "portfolio_risk_controls": {
+    "combined_margin_cap_pct": 0.65,
+    "daily_max_loss_pct": 0.05,
+    "drawdown_throttle": {
+      "enabled": true,
+      "dd_pct_tier1": 0.08,
+      "tier1_risk_mult": 0.75,
+      "dd_pct_tier2": 0.12,
+      "tier2_risk_mult": 0.5
+    }
+  },
+  "release_status": "OFFICIAL_PRODUCTION",
+  "verified_date": "2026-12-01",
+  "verified_5m_metrics": {
+    "dataset": "CME ES 10Y (ES_1h.csv + ES_5m.csv, 692,838 bars, 2016-11-14 ~ 2026-11-13)",
+    "entry_mode": "5M 原價限價 (不追單，300s 撤單) + 36h 時間止損 + 避 ET 16-19",
+    "initial_capital_usd": 30000.0,
+    "final_equity_usd": 5899009.29,
+    "cagr_pct": 70.08,
+    "max_drawdown_pct": 8.52,
+    "sharpe": 4.52,
+    "win_rate_pct": 62.4,
+    "profit_factor": 2.13,
+    "total_trades": 3077,
+    "winning_years": "11/11 (2016-2026 全正回報)",
+    "pnl_2025_usd": 12917.1,
+    "pnl_2026_usd": 139011.72
+  }
+}

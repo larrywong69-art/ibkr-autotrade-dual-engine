@@ -568,58 +568,86 @@
         </div>
         <div id="strategy-list" style="max-height:480px; overflow-y:auto; padding-right:4px;">
           <!-- 最新確認核心策略版本清單 (汰除所有過期原型，僅保留基準與冠軍版本) -->
-          <div style="font-size:10px; font-weight:700; color:#10b981; margin:4px 0 4px 2px; text-transform:uppercase; letter-spacing:0.5px;">👑 最新確認核心量化策略 (3合1 實盤與演化矩陣)</div>
+          <div style="font-size:10px; font-weight:700; color:#10b981; margin:4px 0 4px 2px; text-transform:uppercase; letter-spacing:0.5px;">👑 最新確認核心量化策略 (V12.1 正式定版旗艦矩陣)</div>
           
-          <!-- V10.0 旗艦雙引擎 100 輪演化終極版 -->
+          <!-- V12.1 全天候雙系統高周轉正式版 (V12.1-D) -->
           <label class="strat-item selected">
-            <input type="checkbox" name="strat" value="v10.0" checked onchange="onStrategyToggle(this)" style="margin-top:3px;" />
+            <input type="checkbox" name="strat" value="v12.1" checked onchange="onStrategyToggle(this)" style="margin-top:3px;" />
             <span class="strat-dot" style="background:#10b981;"></span>
             <div>
               <div style="font-weight:700; display:flex; align-items:center; gap:6px;">
-                <span>V10.0 旗艦雙引擎 100 輪演化終極版</span>
-                <span class="badge" style="background:rgba(16,185,129,0.18); color:#10b981; border:1px solid rgba(16,185,129,0.5); font-size:10px;">👑 100輪演化終極冠軍 (V10.0)</span>
+                <span>V12.1 全天候雙系統高周轉正式版 (V12.1-D)</span>
+                <span class="badge" style="background:rgba(16,185,129,0.18); color:#10b981; border:1px solid rgba(16,185,129,0.5); font-size:10px;">👑 V12.1 旗艦冠軍 (CAGR 70.1%)</span>
               </div>
-              <div style="font-size:11px; color:var(--muted);">10年真實數據 100 輪弱點定向演化冠軍：R1 趨勢過濾 (ADX>=20) + 亞盤避空 + 開盤防秒斬 (MES 8.0/MNQ 32.0) + Runner 7.0R + 保本雙倍滑價 (+1.0 pt) + 6口硬封頂 (MDD 2.96%, Sharpe 3.04)</div>
+              <div style="font-size:11px; color:var(--muted);">10年真實數據 5M 撮合冠軍：S1 16H 箱體反彈 ＋ S2 日線牛市恐慌反彈 ＋ 5M 原價限價 ＋ 高周轉階梯 (1.5R/2.8R/4.0R) ＋ 36h 時間止損 ＋ 避 ET 16-19 黑洞 ＋ CME ES 10:1 自動升級 (MDD 8.52%, Sharpe 4.52)</div>
             </div>
           </label>
 
-          <!-- V9.9 弱點優化終極冠軍版 -->
+          <!-- V11.1 正式定版 -->
           <label class="strat-item selected">
-            <input type="checkbox" name="strat" value="v9.9" checked onchange="onStrategyToggle(this)" style="margin-top:3px;" />
+            <input type="checkbox" name="strat" value="v11.1" checked onchange="onStrategyToggle(this)" style="margin-top:3px;" />
+            <span class="strat-dot" style="background:#3b82f6;"></span>
+            <div>
+              <div style="font-weight:700; display:flex; align-items:center; gap:6px;">
+                <span>V11.1 正式定版 — 16H 箱體＋5M 限價真複利版</span>
+                <span class="badge" style="background:rgba(59,130,246,0.18); color:#3b82f6; border:1px solid rgba(59,130,246,0.5); font-size:10px;">🚀 V11.1 冠軍定版 (CAGR 59.7%)</span>
+              </div>
+              <div style="font-size:11px; color:var(--muted);">10年 1H+5M 撮合驗證冠軍：純 16H 箱體反彈 (ADX&lt;=22, Box&gt;=2.5×ATR) + 1.2% 真複利 (封頂 60 口/滿 10 口轉 ES) + 5M 限價入場 + TP1 縮損至 -0.20R + 8%/12% 回撤減速閥 (MDD 7.79%, Sharpe 3.86)</div>
+            </div>
+          </label>
+
+          <!-- V10.0 旗艦雙引擎 100 輪演化終極版 -->
+          <label class="strat-item selected">
+            <input type="checkbox" name="strat" value="v10.0" checked onchange="onStrategyToggle(this)" style="margin-top:3px;" />
             <span class="strat-dot" style="background:#f59e0b;"></span>
             <div>
               <div style="font-weight:700; display:flex; align-items:center; gap:6px;">
-                <span>V9.9 弱點優化終極冠軍版</span>
-                <span class="badge" style="background:rgba(245,158,11,0.18); color:#f59e0b; border:1px solid rgba(245,158,11,0.5); font-size:10px;">🚀 實盤接管發單冠軍 (V9.9)</span>
+                <span>V10.0 旗艦雙引擎 100 輪演化終極版</span>
+                <span class="badge" style="background:rgba(245,158,11,0.18); color:#f59e0b; border:1px solid rgba(245,158,11,0.5); font-size:10px;">🛡️ 100輪演化防守基準 (V10.0)</span>
               </div>
-              <div style="font-size:11px; color:var(--muted);">50輪真實數據演化巔峰：年化 27.77% + 淨利 $317,228 (+1,057%) + 夏普 3.03 + 回撤 8.23% (動態階梯擴口 + ADX趨勢濾網 + R2 1.25x放大 + 亞盤降噪)</div>
+              <div style="font-size:11px; color:var(--muted);">10年真實數據 100 輪弱點定向演化冠軍：R1 趨勢過濾 (ADX&gt;=20) + 亞盤避空 + 開盤防秒斬 (MES 8.0/MNQ 32.0) + Runner 7.0R + 保本雙倍滑價 (+1.0 pt) + 6口硬封頂 (MDD 2.96%, Sharpe 3.04)</div>
             </div>
           </label>
 
-          <!-- V9.3 旗艦雙引擎實盤基準版 -->
-          <label class="strat-item selected">
-            <input type="checkbox" name="strat" value="v9.3" checked onchange="onStrategyToggle(this)" style="margin-top:3px;" />
-            <span class="strat-dot" style="background:#e11d48;"></span>
+          <!-- 擴充進階演化版本 -->
+          <div style="font-size:10px; font-weight:700; color:#8b5cf6; margin:10px 0 4px 2px; text-transform:uppercase; letter-spacing:0.5px;">📈 歷史基準與對照版本</div>
+
+          <!-- V9.9 弱點優化終極冠軍版 -->
+          <label class="strat-item">
+            <input type="checkbox" name="strat" value="v9.9" onchange="onStrategyToggle(this)" style="margin-top:3px;" />
+            <span class="strat-dot" style="background:#8b5cf6;"></span>
             <div>
               <div style="font-weight:700; display:flex; align-items:center; gap:6px;">
-                <span>V9.3 旗艦雙引擎整數自適應實盤基準版</span>
-                <span class="badge" style="background:rgba(225,29,72,0.15); color:#e11d48; border:1px solid rgba(225,29,72,0.4); font-size:10px;">📌 實盤基準對照 (V9.3)</span>
+                <span>V9.9 弱點優化終極冠軍版</span>
+                <span class="badge" style="background:rgba(139,92,246,0.18); color:#8b5cf6; border:1px solid rgba(139,92,246,0.5); font-size:10px;">⚡ 50輪演化基準 (V9.9)</span>
               </div>
-              <div style="font-size:11px; color:var(--muted);">全整數口三梯次拆單 + 美股黃金窗口調控 (22:30–04:00全額/其餘減半) + 連輸階梯風控 (3連虧減半/5連虧限1張) + 1H ADX>30 強趨勢保護 (實盤穩定基準)</div>
+              <div style="font-size:11px; color:var(--muted);">50輪真實數據演化：年化 27.77% + 淨利 $317,228 + 夏普 3.03 + 回撤 8.23% (動態階梯擴口 + ADX趨勢濾網 + R2 1.25x放大 + 亞盤降噪)</div>
             </div>
           </label>
 
           <!-- V10.0 階梯複利高回報演化版 -->
-          <div style="font-size:10px; font-weight:700; color:#3b82f6; margin:10px 0 4px 2px; text-transform:uppercase; letter-spacing:0.5px;">📈 擴充進階演化版本</div>
           <label class="strat-item">
             <input type="checkbox" name="strat" value="v10.0-compound" onchange="onStrategyToggle(this)" style="margin-top:3px;" />
-            <span class="strat-dot" style="background:#3b82f6;"></span>
+            <span class="strat-dot" style="background:#06b6d4;"></span>
             <div>
               <div style="font-weight:700; display:flex; align-items:center; gap:6px;">
                 <span>V10.0 階梯複利高回報演化版</span>
-                <span class="badge" style="background:rgba(59,130,246,0.15); color:#3b82f6; border:1px solid rgba(59,130,246,0.4); font-size:10px;">📈 複利演化 (+1,488%)</span>
+                <span class="badge" style="background:rgba(6,182,212,0.15); color:#06b6d4; border:1px solid rgba(6,182,212,0.4); font-size:10px;">📈 複利演化 (+1,488%)</span>
               </div>
               <div style="font-size:11px; color:var(--muted);">V10.0 演化防守核心 + 淨值每增長 $10,000 自動解鎖 1 口 (上限 6 口)，10年累積回報 +1488%，CAGR 31.88%，夏普 3.16，MDD 9.19%</div>
+            </div>
+          </label>
+
+          <!-- V9.3 旗艦雙引擎實盤基準版 -->
+          <label class="strat-item">
+            <input type="checkbox" name="strat" value="v9.3" onchange="onStrategyToggle(this)" style="margin-top:3px;" />
+            <span class="strat-dot" style="background:#e11d48;"></span>
+            <div>
+              <div style="font-weight:700; display:flex; align-items:center; gap:6px;">
+                <span>V9.3 旗艦雙引擎整數自適應實盤基準版</span>
+                <span class="badge" style="background:rgba(225,29,72,0.15); color:#e11d48; border:1px solid rgba(225,29,72,0.4); font-size:10px;">📌 實盤歷史基準 (V9.3)</span>
+              </div>
+              <div style="font-size:11px; color:var(--muted);">全整數口三梯次拆單 + 美股黃金窗口調控 (22:30–04:00全額/其餘減半) + 連輸階梯風控 + 1H ADX&gt;30 強趨勢保護</div>
             </div>
           </label>
         </div>
