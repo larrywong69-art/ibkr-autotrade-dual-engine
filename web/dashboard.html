@@ -2017,7 +2017,15 @@
             }
             const boxRangeEl = document.getElementById('tele-box-range');
             if (boxRangeEl) {
-              boxRangeEl.innerText = `${ind.box_16h_low ? Number(ind.box_16h_low).toFixed(1) : '--'} ~ ${ind.box_16h_high ? Number(ind.box_16h_high).toFixed(1) : '--'}`;
+              const bLow = ind.box_16h_low ? Number(ind.box_16h_low) : null;
+              const bHigh = ind.box_16h_high ? Number(ind.box_16h_high) : null;
+              if (bLow !== null && bHigh !== null && bHigh > bLow) {
+                boxRangeEl.innerText = `${bLow.toFixed(1)} ~ ${bHigh.toFixed(1)}`;
+              } else if (bLow !== null && bHigh !== null && bHigh === bLow) {
+                boxRangeEl.innerText = `${bLow.toFixed(1)} (同步中...)`;
+              } else {
+                boxRangeEl.innerText = '--';
+              }
             }
             const boxWEl = document.getElementById('tele-box-width');
             if (boxWEl) {

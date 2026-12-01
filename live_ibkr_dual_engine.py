@@ -1815,6 +1815,10 @@ class LiveIBKRDualEngine:
                 df_1h["close_4h"] = macro.get("c", df_1h["close"].iloc[-1])
             df_1h["adx_1h"] = macro.get("adx_1h", 20.0)
 
+            # 只評估倒數第二根「已收盤」1H K 棒 (len-2)
+            idx_1h = len(df_1h) - 2
+            bar_ts_1h = str(df_1h.index[idx_1h])
+
             # 計算並更新實時遙測指標快取 (供前端就緒矩陣即時呈現)
             try:
                 c_last = float(df_1h['close'].iloc[idx_1h])
@@ -1824,20 +1828,18 @@ class LiveIBKRDualEngine:
                 atr_val = float(df_1h['atr14'].iloc[idx_1h])
                 adx_val = float(macro.get('adx_1h', 20.0))
 
-                delta = df_1h['close'].diff()
-                gain = delta.clip(lower=0)
-                loss = -delta.clip(upper=0)
-                avg_gain = gain.rolling(2).mean()
-                avg_loss = loss.rolling(2).mean()
-                rs = avg_gain / avg_loss.replace(0, 1e-9)
-                rsi2_s = 100 - (100 / (1 + rs))
-                rsi2_val = float(rsi2_s.iloc[idx_1h]) if len(rsi2_s) > idx_1h and not np.isnan(rsi2_s.iloc[idx_1h]) else 50.0
+                chg = df_1h['close'].diff()
+                ag = chg.clip(lower=0).ewm(alpha=0.5, adjust=False).mean()
+                al = (-chg).clip(lower=0).ewm(alpha=0.5, adjust=False).mean()
+                rsi2_s = (100.0 - 100.0 / (1.0 + ag / al.replace(0, np.nan))).fillna(50.0)
+                rsi2_prev = rsi2_s.shift(1).fillna(50.0)
+                rsi2_val = float(rsi2_prev.iloc[idx_1h]) if len(rsi2_prev) > idx_1h and not np.isnan(rsi2_prev.iloc[idx_1h]) else 50.0
 
                 box_slice = df_1h.iloc[max(0, idx_1h - 16):idx_1h]
                 b_high = float(box_slice['high'].max()) if len(box_slice) > 0 else c_last
                 b_low = float(box_slice['low'].min()) if len(box_slice) > 0 else c_last
 
-                if symbol == "MES":
+                if symbol in ("MES", "ES"):
                     self.latest_telemetry_mes = {
                         "market_price": c_last,
                         "atr_1h": atr_val,
@@ -1847,11 +1849,8 @@ class LiveIBKRDualEngine:
                         "box_16h_low": b_low,
                     }
             except Exception as e_tele:
-                logger.debug(f"計算 {symbol} 實時遙測指標略過: {e_tele}")
+                logger.warning(f"計算 {symbol} 實時遙測指標異常: {e_tele}", exc_info=True)
 
-            # 只評估倒數第二根「已收盤」1H K 棒 (len-2)
-            idx_1h = len(df_1h) - 2
-            bar_ts_1h = str(df_1h.index[idx_1h])
             if getattr(self, "_last_1h_eval_bar_ts", {}).get(symbol) == bar_ts_1h and cached_setup:
                 return cached_setup
 
@@ -1872,6 +1871,22 @@ class LiveIBKRDualEngine:
                 idx_1h, df_1h, pool_usd, **eval_kwargs
             )
             target_sig = sig_1h or (pending_1h.signal if pending_1h else None)
+
+            # 若策略內部已生成精準指標欄位，進一步同步至實時遙測快取
+            if symbol in ("MES", "ES"):
+                try:
+                    if "box_high_16" in df_1h.columns and "box_low_16" in df_1h.columns:
+                        bh = float(df_1h["box_high_16"].iloc[idx_1h])
+                        bl = float(df_1h["box_low_16"].iloc[idx_1h])
+                        if bh > bl:
+                            self.latest_telemetry_mes["box_16h_high"] = bh
+                            self.latest_telemetry_mes["box_16h_low"] = bl
+                    if "adx14" in df_1h.columns:
+                        self.latest_telemetry_mes["adx_1h"] = float(df_1h["adx14"].iloc[idx_1h])
+                    if "rsi2_prev" in df_1h.columns:
+                        self.latest_telemetry_mes["rsi2_1h"] = float(df_1h["rsi2_prev"].iloc[idx_1h])
+                except Exception:
+                    pass
 
             if target_sig:
                 is_v12 = getattr(self, "strategy_version", "").startswith("v12")
@@ -3875,7 +3890,7 @@ class LiveIBKRDualEngine:
 
     def _build_live_telemetry(self) -> Dict[str, Any]:
         """構建實時策略偵測狀態與開平倉就緒矩陣 (供前端即時監控與決策透明化)"""
-        m_price = self.price_mes if getattr(self, "price_mes", 0.0) > 0 else 0.0
+        m_price = self.price_mes if getattr(self, "price_mes", 0.0) > 0 else getattr(self, "price_es", 0.0)
         cached = getattr(self, "latest_telemetry_mes", {}) or {}
         if m_price <= 0:
             m_price = cached.get("market_price", 0.0)
@@ -3886,10 +3901,11 @@ class LiveIBKRDualEngine:
         b_high = cached.get("box_16h_high", m_price)
         b_low = cached.get("box_16h_low", m_price)
 
-        box_width = max(0.0, b_high - b_low)
-        box_width_atr = round(box_width / max(1e-4, atr_val), 2)
-        dist_to_low = round(m_price - b_low, 2) if (m_price > 0 and b_low > 0) else 0.0
-        dist_to_high = round(b_high - m_price, 2) if (m_price > 0 and b_high > 0) else 0.0
+        has_valid_box = (b_high > b_low) and (m_price > 0)
+        box_width = max(0.0, b_high - b_low) if has_valid_box else 0.0
+        box_width_atr = round(box_width / max(1e-4, atr_val), 2) if has_valid_box else 0.0
+        dist_to_low = round(m_price - b_low, 2) if has_valid_box else 0.0
+        dist_to_high = round(b_high - m_price, 2) if has_valid_box else 0.0
 
         # 美東時間與盤後沉寂期 (16:00-19:59 ET) 檢查
         try:
@@ -3904,13 +3920,16 @@ class LiveIBKRDualEngine:
         # S1 16H 箱體反轉就緒條件診斷
         # S1 進場條件：ADX <= 22.0，箱寬 >= 2.5x ATR，且觸及邊界 (做多: low <= b_low + 0.10*atr; 做空: high >= b_high - 0.10*atr)
         s1_adx_pass = adx_val <= 22.0
-        s1_width_pass = box_width_atr >= 2.5
+        s1_width_pass = (box_width_atr >= 2.5) and has_valid_box
         long_buffer = b_low + 0.10 * atr_val
         short_buffer = b_high - 0.10 * atr_val
-        near_bottom = m_price <= long_buffer if m_price > 0 else False
-        near_top = m_price >= short_buffer if m_price > 0 else False
+        near_bottom = (m_price <= long_buffer) if has_valid_box else False
+        near_top = (m_price >= short_buffer) if has_valid_box else False
 
-        if near_bottom:
+        if not has_valid_box:
+            s1_boundary_status = "等待 1H 歷史數據計算箱體"
+            s1_boundary_pass = False
+        elif near_bottom:
             s1_boundary_status = "觸及下邊界 (做多信號就緒區)"
             s1_boundary_pass = True
         elif near_top:
