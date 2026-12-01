@@ -143,6 +143,12 @@
           <button onclick="refreshData()" class="px-3 py-1.5 rounded-xl bg-[var(--accent)] hover:opacity-90 text-[var(--foreground)] text-xs font-medium border border-[var(--border)] transition-all flex items-center gap-1 active:scale-95 shadow-sm">
             🔄 重新整理
           </button>
+
+          <!-- 一鍵全部摺疊 / 全部展開 -->
+          <button id="btn-toggle-all-collapse" onclick="toggleAllSectionsCollapse()" class="px-3 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-400 border border-indigo-500/30 text-xs font-bold transition-all flex items-center gap-1.5 active:scale-95 shadow-sm cursor-pointer" title="一鍵切換所有區塊的摺疊或展開狀態">
+            <span id="all-collapse-icon">📐</span>
+            <span id="all-collapse-text">全部摺疊</span>
+          </button>
         </div>
       </div>
 
@@ -279,45 +285,54 @@
             <span id="cal-month-trades" class="text-[var(--muted-foreground)]">0 筆平倉</span>
           </div>
 
-          <!-- 月份切換控制 -->
-          <div class="flex items-center gap-1 bg-[var(--background)] border border-[var(--border)] rounded-xl p-1 text-xs">
-            <button type="button" onclick="changePnlCalendarMonth(-1)" aria-label="上一個月" class="px-2 py-1 rounded-lg hover:bg-[var(--accent)] text-[var(--foreground)] font-bold transition-colors">‹ 上月</button>
-            <span id="cal-month-label" class="px-2.5 py-1 font-mono font-bold text-[var(--foreground)] min-w-[88px] text-center">---- --</span>
-            <button type="button" onclick="changePnlCalendarMonth(1)" aria-label="下一個月" class="px-2 py-1 rounded-lg hover:bg-[var(--accent)] text-[var(--foreground)] font-bold transition-colors">下月 ›</button>
-            <button type="button" onclick="resetPnlCalendarMonth()" class="px-2 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-400 font-semibold transition-colors">本月</button>
+          <!-- 月份切換控制與摺疊按鈕 -->
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <div class="flex items-center gap-1 bg-[var(--background)] border border-[var(--border)] rounded-xl p-1 text-xs">
+              <button type="button" onclick="changePnlCalendarMonth(-1)" aria-label="上一個月" class="px-2 py-1 rounded-lg hover:bg-[var(--accent)] text-[var(--foreground)] font-bold transition-colors">‹ 上月</button>
+              <span id="cal-month-label" class="px-2.5 py-1 font-mono font-bold text-[var(--foreground)] min-w-[88px] text-center">---- --</span>
+              <button type="button" onclick="changePnlCalendarMonth(1)" aria-label="下一個月" class="px-2 py-1 rounded-lg hover:bg-[var(--accent)] text-[var(--foreground)] font-bold transition-colors">下月 ›</button>
+              <button type="button" onclick="resetPnlCalendarMonth()" class="px-2 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-400 font-semibold transition-colors">本月</button>
+            </div>
+            <button id="btn-toggle-calendar-collapse" onclick="toggleCalendarCollapse()" class="px-2.5 py-1 rounded-lg bg-[var(--accent)] hover:opacity-90 text-[var(--foreground)] border border-[var(--border)] text-xs font-bold transition-all active:scale-95 flex items-center gap-1 cursor-pointer" title="摺疊或展開每日盈虧日曆">
+              <span id="calendar-collapse-icon">▲</span>
+              <span id="calendar-collapse-text">收起日曆</span>
+            </button>
           </div>
         </div>
       </div>
 
-      <!-- 星期標題列 -->
-      <div class="grid grid-cols-7 gap-1.5 sm:gap-2 text-center text-[11px] font-bold text-[var(--muted-foreground)]">
-        <div class="py-1 text-rose-400/80">日</div>
-        <div class="py-1">一</div>
-        <div class="py-1">二</div>
-        <div class="py-1">三</div>
-        <div class="py-1">四</div>
-        <div class="py-1">五</div>
-        <div class="py-1 text-amber-400/80">六</div>
-      </div>
-
-      <!-- 7 欄日曆格子 -->
-      <div id="pnl-calendar-grid" class="grid grid-cols-7 gap-1.5 sm:gap-2">
-        <div class="col-span-7 py-8 text-center text-xs text-[var(--muted-foreground)]">載入每日盈虧日曆中...</div>
-      </div>
-
-      <!-- 點擊日期後的當日明細面板 -->
-      <div id="pnl-calendar-detail" class="hidden rounded-xl bg-[var(--background)]/75 border border-[var(--border)] p-3 space-y-2 text-xs">
-        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
-          <div class="flex items-center gap-2">
-            <span id="cal-detail-date" class="font-mono font-bold text-sm text-[var(--foreground)]">--</span>
-            <span id="cal-detail-stats" class="text-[11px] text-[var(--muted-foreground)]"></span>
-          </div>
-          <div class="flex items-center gap-3 font-mono">
-            <span id="cal-detail-breakdown" class="text-[11px] text-[var(--muted-foreground)]"></span>
-            <span id="cal-detail-pnl" class="font-bold text-sm">HK$ 0.00</span>
-          </div>
+      <!-- 日曆主體區塊 (支援摺疊) -->
+      <div id="pnl-calendar-body" class="space-y-3.5">
+        <!-- 星期標題列 -->
+        <div class="grid grid-cols-7 gap-1.5 sm:gap-2 text-center text-[11px] font-bold text-[var(--muted-foreground)]">
+          <div class="py-1 text-rose-400/80">日</div>
+          <div class="py-1">一</div>
+          <div class="py-1">二</div>
+          <div class="py-1">三</div>
+          <div class="py-1">四</div>
+          <div class="py-1">五</div>
+          <div class="py-1 text-amber-400/80">六</div>
         </div>
-        <div id="cal-detail-trades" class="space-y-1 max-h-40 overflow-y-auto"></div>
+
+        <!-- 7 欄日曆格子 -->
+        <div id="pnl-calendar-grid" class="grid grid-cols-7 gap-1.5 sm:gap-2">
+          <div class="col-span-7 py-8 text-center text-xs text-[var(--muted-foreground)]">載入每日盈虧日曆中...</div>
+        </div>
+
+        <!-- 點擊日期後的當日明細面板 -->
+        <div id="pnl-calendar-detail" class="hidden rounded-xl bg-[var(--background)]/75 border border-[var(--border)] p-3 space-y-2 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
+            <div class="flex items-center gap-2">
+              <span id="cal-detail-date" class="font-mono font-bold text-sm text-[var(--foreground)]">--</span>
+              <span id="cal-detail-stats" class="text-[11px] text-[var(--muted-foreground)]"></span>
+            </div>
+            <div class="flex items-center gap-3 font-mono">
+              <span id="cal-detail-breakdown" class="text-[11px] text-[var(--muted-foreground)]"></span>
+              <span id="cal-detail-pnl" class="font-bold text-sm">HK$ 0.00</span>
+            </div>
+          </div>
+          <div id="cal-detail-trades" class="space-y-1 max-h-40 overflow-y-auto"></div>
+        </div>
       </div>
     </div>
 
@@ -349,13 +364,38 @@
           </p>
         </div>
 
-        <div class="flex items-center gap-2 text-xs font-mono">
-          <span class="text-[var(--muted-foreground)]">美東時間 (ET):</span>
-          <span id="telemetry-et-time" class="font-bold text-[var(--foreground)]">--:--:--</span>
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <div class="flex items-center gap-2 text-xs font-mono">
+            <span class="text-[var(--muted-foreground)]">美東時間 (ET):</span>
+            <span id="telemetry-et-time" class="font-bold text-[var(--foreground)]">--:--:--</span>
+          </div>
+          <button id="btn-toggle-telemetry-collapse" onclick="toggleTelemetryCollapse()" class="px-2.5 py-1 rounded-lg bg-[var(--accent)] hover:opacity-90 text-[var(--foreground)] border border-[var(--border)] text-xs font-bold transition-all active:scale-95 flex items-center gap-1 cursor-pointer" title="摺疊或展開策略實時偵測狀態區塊">
+            <span id="telemetry-collapse-icon">▲</span>
+            <span id="telemetry-collapse-text">收起狀態矩陣</span>
+          </button>
         </div>
       </div>
 
-      <!-- 1. 即時市場偵測核心指標條 (6-Metric Grid) -->
+      <!-- 摺疊時顯示的微縮橫條 -->
+      <div id="telemetry-compact-strip" class="hidden p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)] flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div class="flex items-center gap-4 flex-wrap font-mono">
+          <div><span class="text-[var(--muted-foreground)] font-sans">MES 市價:</span> <b class="text-blue-500 font-bold" id="compact-tele-price">--</b></div>
+          <div><span class="text-[var(--muted-foreground)] font-sans">1H ATR:</span> <b class="text-[var(--foreground)] font-bold" id="compact-tele-atr">--</b></div>
+          <div><span class="text-[var(--muted-foreground)] font-sans">1H ADX:</span> <b class="text-[var(--foreground)] font-bold" id="compact-tele-adx">--</b></div>
+          <div><span class="text-[var(--muted-foreground)] font-sans">1H RSI(2):</span> <b class="text-[var(--foreground)] font-bold" id="compact-tele-rsi2">--</b></div>
+          <div><span class="text-[var(--muted-foreground)] font-sans">16H 箱體:</span> <b class="text-indigo-400 font-bold" id="compact-tele-box">--</b></div>
+          <div class="font-sans"><span class="text-[var(--muted-foreground)]">S1:</span> <b id="compact-tele-s1" class="text-amber-400 font-bold">🟡 巡航等待</b></div>
+          <div class="font-sans"><span class="text-[var(--muted-foreground)]">S2:</span> <b id="compact-tele-s2" class="text-slate-400 font-bold">⚪ 常態監控</b></div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-sans">V12.1 雙系統巡航</span>
+          <button onclick="toggleTelemetryCollapse()" class="text-xs text-blue-500 hover:underline font-bold font-sans cursor-pointer">展開詳細矩陣 ▼</button>
+        </div>
+      </div>
+
+      <!-- 狀態矩陣主體內容 (支援摺疊) -->
+      <div id="telemetry-matrix-body" class="space-y-4">
+        <!-- 1. 即時市場偵測核心指標條 (6-Metric Grid) -->
       <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 font-mono text-center">
         <div class="p-3 rounded-xl bg-[var(--background)]/75 border border-[var(--border)]">
           <div class="text-[11px] text-[var(--muted-foreground)] font-sans">MES 實時市價</div>
@@ -517,6 +557,8 @@
         </div>
       </div>
 
+      </div>
+
     </div>
 
     <!-- ==================================================================== -->
@@ -547,8 +589,12 @@
               </div>
             </div>
 
-            <!-- V4.3 獨立控制組 -->
+            <!-- V4.3 獨立控制組 & 摺疊按鈕 -->
             <div class="flex items-center gap-1.5">
+              <button id="btn-toggle-mes-collapse" onclick="toggleMesCollapse()" class="px-2.5 py-1 rounded-lg bg-[var(--accent)] hover:opacity-90 text-[var(--foreground)] border border-[var(--border)] text-xs font-bold transition-all active:scale-95 flex items-center gap-1 cursor-pointer" title="摺疊或展開 MES 區塊">
+                <span id="mes-collapse-icon">▲</span>
+                <span id="mes-collapse-text">收起 MES</span>
+              </button>
               <button id="btn-toggle-v43" onclick="toggleV43Trading()" class="px-2.5 py-1 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 text-blue-400 border border-blue-500/30 text-xs font-bold transition-all active:scale-95">
                 <span id="btn-toggle-v43-text">運作中</span>
               </button>
@@ -558,7 +604,23 @@
             </div>
           </div>
 
-          <!-- 即時報價卡片 -->
+          <!-- 摺疊時顯示的微縮橫條 -->
+          <div id="mes-compact-strip" class="hidden p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)] flex items-center justify-between text-xs">
+            <div class="flex items-center gap-3 font-mono flex-wrap">
+              <div><span class="text-[var(--muted-foreground)]">MES 市價:</span> <b class="font-bold text-blue-500 text-sm ml-0.5" id="compact-mes-price">-</b></div>
+              <div class="text-[11px] text-[var(--muted-foreground)]">(買: <b class="text-emerald-500" id="compact-mes-bid">-</b> / 賣: <b class="text-rose-500" id="compact-mes-ask">-</b>)</div>
+              <div><span class="text-[var(--muted-foreground)]">持倉:</span> <b class="font-bold text-[var(--foreground)]" id="compact-mes-pos">⚪ 無持倉 (0口)</b></div>
+              <div><span class="text-[var(--muted-foreground)]">未實現:</span> <b class="font-bold text-[var(--muted-foreground)]" id="compact-mes-pnl">HK$ 0.00</b></div>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-400 border border-blue-500/25">100% 核心池</span>
+              <button onclick="toggleMesCollapse()" class="text-xs text-blue-500 hover:underline font-bold font-sans cursor-pointer">展開詳細 ▼</button>
+            </div>
+          </div>
+
+          <!-- MES 詳細內容區塊 (摺疊時隱藏) -->
+          <div id="mes-card-body" class="space-y-4">
+            <!-- 即時報價卡片 -->
           <div class="flex items-center justify-between p-2.5 rounded-xl bg-[var(--background)]/70 border border-[var(--border)] text-xs font-mono">
             <div>
               <span class="text-[var(--muted-foreground)]">MES 即時市價:</span>
@@ -627,6 +689,8 @@
                 ⚪ 目前無排隊掛單（全天候監控進場訊號）
               </div>
             </div>
+          </div>
+
           </div>
 
         </div>
@@ -793,10 +857,30 @@
           <button onclick="exportCSV()" class="px-2.5 py-1.5 rounded-xl bg-[var(--background)] border border-[var(--border)] hover:bg-[var(--accent)] text-xs text-[var(--foreground)] font-medium transition-all">
             📥 匯出 CSV
           </button>
+
+          <!-- 摺疊按鈕 -->
+          <button id="btn-toggle-trades-collapse" onclick="toggleTradesCollapse()" class="px-2.5 py-1.5 rounded-xl bg-[var(--accent)] hover:opacity-90 text-[var(--foreground)] border border-[var(--border)] text-xs font-bold transition-all active:scale-95 flex items-center gap-1 cursor-pointer" title="摺疊或展開成交流水簿">
+            <span id="trades-collapse-icon">▲</span>
+            <span id="trades-collapse-text">收起流水簿</span>
+          </button>
         </div>
       </div>
 
-      <!-- 表格本體 (支援橫向捲動) -->
+      <!-- 摺疊時顯示的微縮橫條 -->
+      <div id="trades-compact-strip" class="hidden p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)] flex items-center justify-between text-xs">
+        <div class="flex items-center gap-4 font-mono text-xs">
+          <div><span class="text-[var(--muted-foreground)] font-sans">今日平倉組數:</span> <b class="text-[var(--foreground)] font-bold" id="compact-trades-count">0 組 (0 筆)</b></div>
+          <div><span class="text-[var(--muted-foreground)] font-sans">已實現損益:</span> <b class="font-bold" id="compact-trades-pnl">HK$ 0.00</b></div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-sans">IBKR 雙合約同步中</span>
+          <button onclick="toggleTradesCollapse()" class="text-xs text-blue-500 hover:underline font-bold font-sans cursor-pointer">展開成交流水簿 ▼</button>
+        </div>
+      </div>
+
+      <!-- 成交流水簿主體內容 (支援摺疊) -->
+      <div id="trades-section-body" class="space-y-4">
+        <!-- 表格本體 (支援橫向捲動) -->
       <div class="overflow-x-auto rounded-xl border border-[var(--border)]">
         <table class="w-full text-left text-xs whitespace-nowrap">
           <thead class="bg-[var(--background)]/80 text-[var(--muted-foreground)] font-semibold border-b border-[var(--border)]">
@@ -831,6 +915,8 @@
       <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)] pt-1">
         <span id="trades-count-label">顯示中：0 筆今日真實成交紀錄</span>
         <span class="font-mono text-emerald-500 font-semibold" id="trades-sync-label">IBKR 雙合約同步中</span>
+      </div>
+
       </div>
 
     </div>
@@ -1536,88 +1622,192 @@
       });
     }
 
-    function toggleKpiCollapse() {
-      const container = document.getElementById('kpi-cards-container');
-      const strip = document.getElementById('kpi-compact-strip');
-      const text = document.getElementById('kpi-collapse-text');
-      const icon = document.getElementById('kpi-collapse-icon');
-      if (!container || !strip) return;
-      const isHidden = container.classList.contains('hidden');
-      if (isHidden) {
-        container.classList.remove('hidden');
-        strip.classList.add('hidden');
-        if (text) text.innerText = '收起指標卡';
-        if (icon) icon.style.transform = 'rotate(0deg)';
-        localStorage.setItem('dashboard_kpi_collapsed', 'false');
-      } else {
-        container.classList.add('hidden');
-        strip.classList.remove('hidden');
-        if (text) text.innerText = '展開指標卡';
-        if (icon) icon.style.transform = 'rotate(180deg)';
-        localStorage.setItem('dashboard_kpi_collapsed', 'true');
+    // ====================================================================
+    // 全域與各區塊獨立摺疊管理 (Collapsible Sections with LocalStorage)
+    // ====================================================================
+    const COLLAPSIBLE_SECTIONS = ['kpi', 'calendar', 'telemetry', 'mes', 'mnq', 'trades'];
+
+    function isAnySectionExpanded() {
+      return COLLAPSIBLE_SECTIONS.some(sec => localStorage.getItem(`dashboard_${sec}_collapsed`) !== 'true');
+    }
+
+    function setSectionCollapse(section, collapse) {
+      if (section === 'kpi') {
+        const container = document.getElementById('kpi-cards-container');
+        const strip = document.getElementById('kpi-compact-strip');
+        const text = document.getElementById('kpi-collapse-text');
+        const icon = document.getElementById('kpi-collapse-icon');
+        if (container && strip) {
+          if (collapse) {
+            container.classList.add('hidden');
+            strip.classList.remove('hidden');
+            if (text) text.innerText = '展開指標卡';
+            if (icon) icon.style.transform = 'rotate(180deg)';
+            localStorage.setItem('dashboard_kpi_collapsed', 'true');
+          } else {
+            container.classList.remove('hidden');
+            strip.classList.add('hidden');
+            if (text) text.innerText = '收起指標卡';
+            if (icon) icon.style.transform = 'rotate(0deg)';
+            localStorage.setItem('dashboard_kpi_collapsed', 'false');
+          }
+        }
+      } else if (section === 'calendar') {
+        const body = document.getElementById('pnl-calendar-body');
+        const text = document.getElementById('calendar-collapse-text');
+        const icon = document.getElementById('calendar-collapse-icon');
+        if (body) {
+          if (collapse) {
+            body.classList.add('hidden');
+            if (text) text.innerText = '展開日曆';
+            if (icon) icon.style.transform = 'rotate(180deg)';
+            localStorage.setItem('dashboard_calendar_collapsed', 'true');
+          } else {
+            body.classList.remove('hidden');
+            if (text) text.innerText = '收起日曆';
+            if (icon) icon.style.transform = 'rotate(0deg)';
+            localStorage.setItem('dashboard_calendar_collapsed', 'false');
+          }
+        }
+      } else if (section === 'telemetry') {
+        const body = document.getElementById('telemetry-matrix-body');
+        const strip = document.getElementById('telemetry-compact-strip');
+        const text = document.getElementById('telemetry-collapse-text');
+        const icon = document.getElementById('telemetry-collapse-icon');
+        if (body && strip) {
+          if (collapse) {
+            body.classList.add('hidden');
+            strip.classList.remove('hidden');
+            if (text) text.innerText = '展開狀態矩陣';
+            if (icon) icon.style.transform = 'rotate(180deg)';
+            localStorage.setItem('dashboard_telemetry_collapsed', 'true');
+          } else {
+            body.classList.remove('hidden');
+            strip.classList.add('hidden');
+            if (text) text.innerText = '收起狀態矩陣';
+            if (icon) icon.style.transform = 'rotate(0deg)';
+            localStorage.setItem('dashboard_telemetry_collapsed', 'false');
+          }
+        }
+      } else if (section === 'mes') {
+        const body = document.getElementById('mes-card-body');
+        const strip = document.getElementById('mes-compact-strip');
+        const text = document.getElementById('mes-collapse-text');
+        const icon = document.getElementById('mes-collapse-icon');
+        if (body && strip) {
+          if (collapse) {
+            body.classList.add('hidden');
+            strip.classList.remove('hidden');
+            if (text) text.innerText = '展開 MES';
+            if (icon) icon.style.transform = 'rotate(180deg)';
+            localStorage.setItem('dashboard_mes_collapsed', 'true');
+          } else {
+            body.classList.remove('hidden');
+            strip.classList.add('hidden');
+            if (text) text.innerText = '收起 MES';
+            if (icon) icon.style.transform = 'rotate(0deg)';
+            localStorage.setItem('dashboard_mes_collapsed', 'false');
+          }
+        }
+      } else if (section === 'mnq') {
+        const body = document.getElementById('mnq-card-body');
+        const strip = document.getElementById('mnq-compact-strip');
+        const text = document.getElementById('mnq-collapse-text');
+        const icon = document.getElementById('mnq-collapse-icon');
+        if (body && strip) {
+          if (collapse) {
+            body.classList.add('hidden');
+            strip.classList.remove('hidden');
+            if (text) text.innerText = '展開 MNQ';
+            if (icon) icon.style.transform = 'rotate(180deg)';
+            localStorage.setItem('dashboard_mnq_collapsed', 'true');
+          } else {
+            body.classList.remove('hidden');
+            strip.classList.add('hidden');
+            if (text) text.innerText = '收起 MNQ';
+            if (icon) icon.style.transform = 'rotate(0deg)';
+            localStorage.setItem('dashboard_mnq_collapsed', 'false');
+          }
+        }
+      } else if (section === 'trades') {
+        const body = document.getElementById('trades-section-body');
+        const strip = document.getElementById('trades-compact-strip');
+        const text = document.getElementById('trades-collapse-text');
+        const icon = document.getElementById('trades-collapse-icon');
+        if (body && strip) {
+          if (collapse) {
+            body.classList.add('hidden');
+            strip.classList.remove('hidden');
+            if (text) text.innerText = '展開成交流水簿';
+            if (icon) icon.style.transform = 'rotate(180deg)';
+            localStorage.setItem('dashboard_trades_collapsed', 'true');
+          } else {
+            body.classList.remove('hidden');
+            strip.classList.add('hidden');
+            if (text) text.innerText = '收起流水簿';
+            if (icon) icon.style.transform = 'rotate(0deg)';
+            localStorage.setItem('dashboard_trades_collapsed', 'false');
+          }
+        }
       }
     }
 
-    function initKpiCollapseState() {
+    function toggleKpiCollapse() {
       const isCollapsed = localStorage.getItem('dashboard_kpi_collapsed') === 'true';
-      const container = document.getElementById('kpi-cards-container');
-      const strip = document.getElementById('kpi-compact-strip');
-      const text = document.getElementById('kpi-collapse-text');
-      const icon = document.getElementById('kpi-collapse-icon');
-      if (!container || !strip) return;
-      if (isCollapsed) {
-        container.classList.add('hidden');
-        strip.classList.remove('hidden');
-        if (text) text.innerText = '展開指標卡';
-        if (icon) icon.style.transform = 'rotate(180deg)';
-      } else {
-        container.classList.remove('hidden');
-        strip.classList.add('hidden');
-        if (text) text.innerText = '收起指標卡';
-        if (icon) icon.style.transform = 'rotate(0deg)';
-      }
+      setSectionCollapse('kpi', !isCollapsed);
+      updateGlobalCollapseButtonState();
+    }
+
+    function toggleCalendarCollapse() {
+      const isCollapsed = localStorage.getItem('dashboard_calendar_collapsed') === 'true';
+      setSectionCollapse('calendar', !isCollapsed);
+      updateGlobalCollapseButtonState();
+    }
+
+    function toggleTelemetryCollapse() {
+      const isCollapsed = localStorage.getItem('dashboard_telemetry_collapsed') === 'true';
+      setSectionCollapse('telemetry', !isCollapsed);
+      updateGlobalCollapseButtonState();
+    }
+
+    function toggleMesCollapse() {
+      const isCollapsed = localStorage.getItem('dashboard_mes_collapsed') === 'true';
+      setSectionCollapse('mes', !isCollapsed);
+      updateGlobalCollapseButtonState();
     }
 
     function toggleMnqCollapse() {
-      const body = document.getElementById('mnq-card-body');
-      const strip = document.getElementById('mnq-compact-strip');
-      const text = document.getElementById('mnq-collapse-text');
-      const icon = document.getElementById('mnq-collapse-icon');
-      if (!body || !strip) return;
-      const isHidden = body.classList.contains('hidden');
-      if (isHidden) {
-        body.classList.remove('hidden');
-        strip.classList.add('hidden');
-        if (text) text.innerText = '收起 MNQ';
-        if (icon) icon.style.transform = 'rotate(0deg)';
-        localStorage.setItem('dashboard_mnq_collapsed', 'false');
-      } else {
-        body.classList.add('hidden');
-        strip.classList.remove('hidden');
-        if (text) text.innerText = '展開 MNQ';
-        if (icon) icon.style.transform = 'rotate(180deg)';
-        localStorage.setItem('dashboard_mnq_collapsed', 'true');
-      }
+      const isCollapsed = localStorage.getItem('dashboard_mnq_collapsed') === 'true';
+      setSectionCollapse('mnq', !isCollapsed);
+      updateGlobalCollapseButtonState();
     }
 
-    function initMnqCollapseState() {
-      const isCollapsed = localStorage.getItem('dashboard_mnq_collapsed') === 'true';
-      const body = document.getElementById('mnq-card-body');
-      const strip = document.getElementById('mnq-compact-strip');
-      const text = document.getElementById('mnq-collapse-text');
-      const icon = document.getElementById('mnq-collapse-icon');
-      if (!body || !strip) return;
-      if (isCollapsed) {
-        body.classList.add('hidden');
-        strip.classList.remove('hidden');
-        if (text) text.innerText = '展開 MNQ';
-        if (icon) icon.style.transform = 'rotate(180deg)';
-      } else {
-        body.classList.remove('hidden');
-        strip.classList.add('hidden');
-        if (text) text.innerText = '收起 MNQ';
-        if (icon) icon.style.transform = 'rotate(0deg)';
-      }
+    function toggleTradesCollapse() {
+      const isCollapsed = localStorage.getItem('dashboard_trades_collapsed') === 'true';
+      setSectionCollapse('trades', !isCollapsed);
+      updateGlobalCollapseButtonState();
+    }
+
+    function toggleAllSectionsCollapse() {
+      const shouldCollapse = isAnySectionExpanded();
+      COLLAPSIBLE_SECTIONS.forEach(sec => setSectionCollapse(sec, shouldCollapse));
+      updateGlobalCollapseButtonState();
+    }
+
+    function updateGlobalCollapseButtonState() {
+      const anyExpanded = isAnySectionExpanded();
+      const text = document.getElementById('all-collapse-text');
+      const icon = document.getElementById('all-collapse-icon');
+      if (text) text.innerText = anyExpanded ? '全部摺疊' : '全部展開';
+      if (icon) icon.innerText = anyExpanded ? '📐' : '📖';
+    }
+
+    function initAllCollapseStates() {
+      COLLAPSIBLE_SECTIONS.forEach(sec => {
+        const isCollapsed = localStorage.getItem(`dashboard_${sec}_collapsed`) === 'true';
+        setSectionCollapse(sec, isCollapsed);
+      });
+      updateGlobalCollapseButtonState();
     }
 
     function refreshData() {
@@ -1953,16 +2143,16 @@
         if (totCountEl) totCountEl.innerText = `${LIVE_PAIRED_TRADES.length} 組 (${trades.length} 筆)`;
         renderTable();
 
-        // 8. 狀態欄與 MNQ 微縮緊湊條數值更新
+        // 8. 狀態欄與各區塊微縮緊湊條數值更新
         const cBal = document.getElementById('compact-account-balance');
         if (cBal && data.equity !== undefined) cBal.innerText = `${currPrefix} ${data.equity.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
         const cAvail = document.getElementById('compact-available-funds');
         if (cAvail && data.available_funds !== undefined) cAvail.innerText = `${currPrefix} ${data.available_funds.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
         const cMargin = document.getElementById('compact-margin-req');
         if (cMargin && data.margin_requirement !== undefined) cMargin.innerText = `${currPrefix} ${data.margin_requirement.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+        const rHkd = data.realized_pnl_hkd !== undefined ? (Number(data.realized_pnl_hkd) || 0) : (curr === 'HKD' ? (Number(data.realized_pnl) || 0) : (Number(data.realized_pnl) || 0) * fxRate);
         const cReal = document.getElementById('compact-realized-pnl');
         if (cReal) {
-          const rHkd = data.realized_pnl_hkd !== undefined ? (Number(data.realized_pnl_hkd) || 0) : (curr === 'HKD' ? (Number(data.realized_pnl) || 0) : (Number(data.realized_pnl) || 0) * fxRate);
           cReal.innerText = formatSignedHkd(rHkd);
           cReal.className = rHkd > 0 ? 'font-bold text-emerald-500' : (rHkd < 0 ? 'font-bold text-rose-500' : 'font-bold text-[var(--foreground)]');
         }
@@ -1971,6 +2161,43 @@
           cUnreal.innerText = formatSignedHkd(totalUnrealizedHkd);
           cUnreal.className = totalUnrealizedHkd > 0 ? 'font-bold text-emerald-500' : (totalUnrealizedHkd < 0 ? 'font-bold text-rose-500' : 'font-bold text-[var(--foreground)]');
         }
+        // 成交流水簿微縮條
+        const cTradesCount = document.getElementById('compact-trades-count');
+        if (cTradesCount) cTradesCount.innerText = `${LIVE_PAIRED_TRADES.length} 組 (${trades.length} 筆)`;
+        const cTradesPnl = document.getElementById('compact-trades-pnl');
+        if (cTradesPnl) {
+          cTradesPnl.innerText = formatSignedHkd(rHkd);
+          cTradesPnl.className = rHkd > 0 ? 'font-bold text-emerald-500' : (rHkd < 0 ? 'font-bold text-rose-500' : 'font-bold text-[var(--foreground)]');
+        }
+        // MES 微縮條
+        if (v43) {
+          const cMesP = document.getElementById('compact-mes-price');
+          if (cMesP && v43.current_price > 0) cMesP.innerText = v43.current_price.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+          const cMesB = document.getElementById('compact-mes-bid');
+          if (cMesB && v43.bid > 0) cMesB.innerText = v43.bid.toFixed(2);
+          const cMesA = document.getElementById('compact-mes-ask');
+          if (cMesA && v43.ask > 0) cMesA.innerText = v43.ask.toFixed(2);
+          const cMesPos = document.getElementById('compact-mes-pos');
+          const cMesPnl = document.getElementById('compact-mes-pnl');
+          const p43 = v43.active_position;
+          if (p43) {
+            if (cMesPos) cMesPos.innerText = `${p43.direction === 'LONG' ? '🟢 做多' : '🔴 做空'} (${p43.contracts}口 @ ${p43.entry_price ? p43.entry_price.toFixed(2) : '-'})`;
+            if (cMesPnl) {
+              const uHkd = p43.unrealized_pnl_hkd !== undefined
+                ? (Number(p43.unrealized_pnl_hkd) || 0)
+                : ((Number(p43.unrealized_pnl) || 0) * fxRate);
+              cMesPnl.innerText = formatSignedHkd(uHkd);
+              cMesPnl.className = uHkd > 0 ? 'font-bold text-emerald-500' : (uHkd < 0 ? 'font-bold text-rose-500' : 'font-bold text-[var(--muted-foreground)]');
+            }
+          } else {
+            if (cMesPos) cMesPos.innerText = '⚪ 無持倉 (0口)';
+            if (cMesPnl) {
+              cMesPnl.innerText = 'HK$ 0.00';
+              cMesPnl.className = 'font-bold text-[var(--muted-foreground)]';
+            }
+          }
+        }
+        // MNQ 微縮條
         if (v50) {
           const cMnqP = document.getElementById('compact-mnq-price');
           if (cMnqP && v50.current_price > 0) cMnqP.innerText = v50.current_price.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -2115,6 +2342,45 @@
                   </div>
                 `;
               }
+            }
+          }
+
+          // 狀態矩陣微縮條更新 (Compact Telemetry Strip)
+          const cTelePrice = document.getElementById('compact-tele-price');
+          if (cTelePrice && tele.market_price) cTelePrice.innerText = Number(tele.market_price).toFixed(2);
+          if (tele.indicators) {
+            const ind = tele.indicators;
+            const cTeleAtr = document.getElementById('compact-tele-atr');
+            if (cTeleAtr) cTeleAtr.innerText = ind.atr_1h ? Number(ind.atr_1h).toFixed(2) : '--';
+            const cTeleAdx = document.getElementById('compact-tele-adx');
+            if (cTeleAdx) cTeleAdx.innerText = ind.adx_1h ? Number(ind.adx_1h).toFixed(1) : '--';
+            const cTeleRsi = document.getElementById('compact-tele-rsi2');
+            if (cTeleRsi) cTeleRsi.innerText = ind.rsi2_1h ? Number(ind.rsi2_1h).toFixed(1) : '--';
+            const cTeleBox = document.getElementById('compact-tele-box');
+            if (cTeleBox) {
+              const bLow = ind.box_16h_low ? Number(ind.box_16h_low) : null;
+              const bHigh = ind.box_16h_high ? Number(ind.box_16h_high) : null;
+              if (bLow !== null && bHigh !== null && bHigh > bLow) {
+                cTeleBox.innerText = `${bLow.toFixed(1)} ~ ${bHigh.toFixed(1)}`;
+              } else if (bLow !== null && bHigh !== null && bHigh === bLow) {
+                cTeleBox.innerText = `${bLow.toFixed(1)} (同步中)`;
+              } else {
+                cTeleBox.innerText = '--';
+              }
+            }
+          }
+          if (tele.s1_box) {
+            const cTeleS1 = document.getElementById('compact-tele-s1');
+            if (cTeleS1) {
+              cTeleS1.innerText = tele.s1_box.status_label || (tele.s1_box.ready ? '🟢 準備開火' : '🟡 巡航等待');
+              cTeleS1.className = tele.s1_box.ready ? 'text-emerald-400 font-bold' : 'text-amber-400 font-bold';
+            }
+          }
+          if (tele.s2_panic) {
+            const cTeleS2 = document.getElementById('compact-tele-s2');
+            if (cTeleS2) {
+              cTeleS2.innerText = tele.s2_panic.status_label || (tele.s2_panic.ready ? '🟢 恐慌就緒' : '⚪ 常態監控');
+              cTeleS2.className = tele.s2_panic.ready ? 'text-emerald-400 font-bold' : 'text-slate-400 font-bold';
             }
           }
         }
@@ -2356,8 +2622,7 @@
 
     // 每 2 秒自動拉取與狀態初始化
     updatePinButtonUI();
-    initKpiCollapseState();
-    initMnqCollapseState();
+    initAllCollapseStates();
     setInterval(pollTradeStatus, 2000);
     setInterval(() => loadPnlCalendar(CALENDAR_MONTH), 30000);
     pollTradeStatus();
