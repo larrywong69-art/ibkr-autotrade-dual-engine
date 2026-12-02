@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="AutoTrade">
   <meta name="theme-color" content="#0b0f19">
   <link rel="manifest" href="/manifest.json">
-  <title>AutoTrade V12.1 雙系統旗艦實盤監控</title>
+  <title>AutoTrade V13.0 三引擎單倉旗艦實盤監控</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     :root {
@@ -50,7 +50,7 @@
         </div>
         <div>
           <div class="flex items-center gap-1.5">
-            <h1 class="text-sm font-bold tracking-tight text-white">AutoTrade V12.1</h1>
+            <h1 class="text-sm font-bold tracking-tight text-white">AutoTrade V13.0</h1>
             <span id="account-badge" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-500/15 text-blue-400 border border-blue-500/30">
               IBKR-PAPER
             </span>
@@ -190,13 +190,23 @@
           <span class="text-[var(--muted)]">S2 恐慌極值反彈:</span>
           <span id="m-tele-s2" class="font-bold text-slate-400">⚪ 常態監控 (無恐慌)</span>
         </div>
+        <div class="flex items-center justify-between p-1.5 rounded-lg bg-black/20 border border-white/5">
+          <span class="text-[var(--muted)]">S3-F 高 ADX 衰竭:</span>
+          <span id="m-tele-s3" class="font-bold text-slate-400">⚪ 高 ADX 監控中</span>
+        </div>
         <div id="m-tele-pos" class="p-1.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-[10px] text-blue-300">
           ⚪ 目前全空倉待命中，等待 1H 觸及邊緣或出現恐慌拋售。
+        </div>
+        <div id="m-sched-bar" class="p-1.5 rounded-lg bg-black/20 border border-white/5 text-[11px] space-y-1">
+          <div class="flex items-center justify-between"><span class="text-[var(--muted)]">⚡ 調度總覽:</span><span id="m-sched-active" class="font-bold">空倉</span></div>
+          <div class="flex items-center justify-between"><span class="text-[var(--muted)]">可被搶佔:</span><span id="m-sched-preempt" class="font-bold">—</span></div>
+          <div class="flex items-center justify-between"><span class="text-[var(--muted)]">36h 倒數 / 口數:</span><span id="m-sched-count" class="font-bold">—</span></div>
+          <div id="m-sched-pending" class="hidden text-amber-400 font-bold"></div>
         </div>
       </div>
     </div>
 
-    <!-- 策略 1: V12.1 雙系統旗艦實盤版 (MES 100% 核心池) -->
+    <!-- 策略 1: V13.0 三引擎單倉旗艦實盤版 (MES 100% 核心池) -->
     <div class="bg-[var(--card)] border border-blue-500/20 rounded-xl p-3.5 shadow-sm space-y-2.5 relative overflow-hidden">
       <div class="absolute top-0 right-0 w-24 h-24 bg-blue-500/5 rounded-full blur-xl pointer-events-none"></div>
 
@@ -206,7 +216,7 @@
           <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
           <div>
             <div class="text-xs font-bold text-white flex items-center gap-1.5">
-              <span>V12.1 雙系統旗艦 (MES)</span>
+              <span>V13.0 三引擎單倉旗艦 (MES)</span>
               <span class="px-1.5 py-0.2 rounded text-[10px] bg-blue-500/15 text-blue-400 border border-blue-500/25">
                 權重 100% • 核心池
               </span>
@@ -249,8 +259,8 @@
       </div>
     </div>
 
-    <!-- 策略 2: V12.1 MNQ 監控休眠池 (待命) -->
-    <div class="bg-[var(--card)] border border-emerald-500/20 rounded-xl p-3.5 shadow-sm space-y-2.5 relative overflow-hidden">
+    <!-- 策略 2: V13.0 MNQ 已停用 (待命) -->
+    <div id="mobile-mnq-section" class="bg-[var(--card)] border border-emerald-500/20 rounded-xl p-3.5 shadow-sm space-y-2.5 relative overflow-hidden">
       <div class="absolute top-0 right-0 w-24 h-24 bg-emerald-500/5 rounded-full blur-xl pointer-events-none"></div>
 
       <!-- 策略頂部標籤 -->
@@ -259,7 +269,7 @@
           <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
           <div>
             <div class="text-xs font-bold text-white flex items-center gap-1.5">
-              <span>V12.1 監控休眠池 (MNQ)</span>
+              <span>V13.0 已停用 (MNQ)</span>
               <span class="px-1.5 py-0.2 rounded text-[10px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
                 權重 0% • 待命監控
               </span>
@@ -339,7 +349,7 @@
         <div class="text-[var(--muted)] text-center py-5 text-xs bg-black/20 rounded-lg border border-white/5 space-y-1">
           <div class="text-base">☕</div>
           <div class="font-bold text-slate-300">目前尚無成交紀錄</div>
-          <div class="text-[10px] text-[var(--muted)]">V12.1 全天候雙系統旗艦實盤全天候監控中</div>
+          <div class="text-[10px] text-[var(--muted)]">V13.0 全天候三引擎單倉旗艦實盤全天候監控中</div>
         </div>
       </div>
     </div>
@@ -618,7 +628,7 @@
       } else {
         reconnectBanner.classList.remove("hidden");
         document.getElementById("reconnect-title").textContent = "IBKR 離線";
-        document.getElementById("reconnect-desc").textContent = "未連接至 IB Gateway (端口 4002/7497)，等待重試...";
+        document.getElementById("reconnect-desc").textContent = "未連接至 IB Gateway (端口 4004/7497)，等待重試...";
         connDot.className = "w-2 h-2 rounded-full bg-rose-500";
         connPill.className = "flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/25";
         connText.textContent = "離線";
@@ -716,7 +726,9 @@
         document.getElementById("v43-pnl").className = "text-xs font-bold mt-0.5 text-slate-400";
       }
 
-      // 策略 2: V5.0 MNQ
+      // 策略 2: V5.0 MNQ — V13-only 已停用時隱藏整個卡片 (DOM 保留，可隨時恢復)
+      const mMnqSec = document.getElementById("mobile-mnq-section");
+      if (mMnqSec) mMnqSec.style.display = (v50.trading_enabled === false) ? "none" : "";
       document.getElementById("v50-contract-tag").textContent = "合約: " + (v50.active_contract || "MNQ 主力") + " (CME)";
       document.getElementById("v50-price").textContent = v50.current_price ? v50.current_price.toFixed(2) : "--";
 
@@ -778,6 +790,42 @@
             mS2.className = tele.s2_panic.ready ? "font-bold text-emerald-400" : "font-bold text-slate-400";
           }
         }
+        if (tele.s3_exhaustion) {
+          const mS3 = document.getElementById("m-tele-s3");
+          if (mS3) {
+            mS3.textContent = tele.s3_exhaustion.status_label || "⚪ 高 ADX 監控中";
+            mS3.className = tele.s3_exhaustion.ready ? "font-bold text-rose-400" : "font-bold text-slate-400";
+          }
+        }
+        if (tele.scheduler) {
+          const sc = tele.scheduler;
+          const mAct = document.getElementById("m-sched-active");
+          if (mAct) {
+            mAct.textContent = sc.active_label || "空倉";
+            mAct.className = "font-bold " + (sc.active_subsystem === "S2_S2_1_PANIC" ? "text-emerald-400" : sc.active_subsystem === "S1_V11_1_BOX" ? "text-blue-400" : sc.active_subsystem === "S3_HIGH_ADX_EXHAUSTION" ? "text-rose-400" : "text-white");
+          }
+          const mPre = document.getElementById("m-sched-preempt");
+          if (mPre) {
+            mPre.textContent = sc.preempt_status_text || "—";
+            mPre.className = "font-bold " + (sc.preempt_status_text && sc.preempt_status_text.indexOf("可被") === 0 ? "text-amber-400" : "text-white");
+          }
+          const mCnt = document.getElementById("m-sched-count");
+          if (mCnt) {
+            const cd = (sc.hold_hours_elapsed === null || sc.hold_hours_elapsed === undefined) ? "—" : sc.hold_hours_elapsed.toFixed(1) + "h / " + Number(sc.hold_hours_limit || 36).toFixed(1) + "h";
+            mCnt.textContent = cd + " | " + (sc.used_micro_lots || 0) + "/" + (sc.max_micro_lots_cap || 60) + " MES" + " | DD " + (sc.throttle_pct !== undefined && sc.throttle_pct !== null ? sc.throttle_pct : 100) + "%";
+          }
+          const mPend = document.getElementById("m-sched-pending");
+          if (mPend) {
+            if (sc.pending_preempt) {
+              const pp = sc.pending_preempt;
+              mPend.textContent = "⚡ 強切待觸價: " + (pp.old_label || pp.old_subsystem) + " → " + (pp.new_label || pp.new_subsystem) + " @" + (pp.entry_limit_price !== undefined && pp.entry_limit_price !== null ? Number(pp.entry_limit_price).toFixed(2) : "--") + "，剩 " + (pp.seconds_remaining || 0) + " 秒";
+              mPend.classList.remove("hidden");
+            } else {
+              mPend.classList.add("hidden");
+              mPend.textContent = "";
+            }
+          }
+        }
         if (tele.position_status) {
           const mPos = document.getElementById("m-tele-pos");
           if (mPos) {
@@ -786,7 +834,7 @@
               mPos.innerHTML = `🔥 持倉中: <b>${p.symbol} ${p.contracts}口 ${p.direction}</b> @ ${p.entry_price.toFixed(2)} (持倉 ${p.hold_hours}h / 36h 止損餘 ${p.hours_until_time_stop}h)`;
               mPos.className = "p-1.5 rounded-lg bg-blue-500/15 border border-blue-500/30 text-[10px] text-blue-300 font-mono";
             } else {
-              mPos.textContent = "⚪ 目前全空倉待命中，雙引擎正全天候持續掃描 1H/5M 結構。";
+              mPos.textContent = "⚪ 目前全空倉待命中，三引擎正全天候持續掃描 1H/5M 結構。";
               mPos.className = "p-1.5 rounded-lg bg-black/20 border border-white/5 text-[10px] text-[var(--muted)]";
             }
           }
@@ -1126,7 +1174,7 @@
           <div class="text-[var(--muted)] text-center py-5 text-xs bg-black/20 rounded-lg border border-white/5 space-y-1">
             <div class="text-base">☕</div>
             <div class="font-bold text-slate-300">${currentTradeFilter === 'ALL' ? '目前尚無成交紀錄' : currentTradeFilter + ' 目前尚無成交紀錄'}</div>
-            <div class="text-[10px] text-[var(--muted)]">V12.1 全天候雙系統旗艦實盤全天候監控中</div>
+            <div class="text-[10px] text-[var(--muted)]">V13.0 全天候三引擎單倉旗艦實盤全天候監控中</div>
           </div>
         `;
         return;
@@ -1135,7 +1183,7 @@
       container.innerHTML = filtered.map(g => {
         const sym = String(g.symbol || "MES").toUpperCase();
         const isMes = sym.includes("MES");
-        const stratName = isMes ? "V12.1 MES" : "V12.1 MNQ";
+        const stratName = isMes ? "V13.0 MES" : "V13.0 MNQ";
         const stratBadge = isMes
           ? "bg-blue-500/15 text-blue-400 border border-blue-500/30"
           : "bg-indigo-500/15 text-indigo-400 border border-indigo-500/30";

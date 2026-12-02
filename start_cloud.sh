@@ -15,12 +15,24 @@ fi
 
 PYTHON_BIN="$(which python3)"
 
+# V13-only: 全帳戶只行 V13 策略（MES），MNQ/V11/V12.1 已停用
+ export STRATEGY_VERSION=v13
+
 # 確保 IB Gateway Docker 容器運行中 (若尚未啟動或開機延遲則自動喚醒)
 if command -v docker &> /dev/null; then
     if [ "$(docker inspect -f '{{.State.Running}}' ib-gateway-service 2>/dev/null)" != "true" ]; then
         echo "🐳 正在啟動 IB Gateway Docker 容器..."
         docker start ib-gateway-service 2>/dev/null || true
     fi
+fi
+
+# API 代理：Gateway 只信任本機連線，引擎須經容器內 socat (4004) 轉發。
+# 主機 socat 監聽 4004，轉發至 Gateway 容器內 socat (4004 -> 本機 4002)。
+pkill -f "socat TCP-LISTEN:4004,fork TCP:172" 2>/dev/null || true
+GW_IP="$(docker inspect -f {{.NetworkSettings.IPAddress}} ibgateway 2>/dev/null)"
+if [ -n "$GW_IP" ]; then
+    nohup socat TCP-LISTEN:4004,fork TCP:"$GW_IP":4004 > logs/api_proxy.log 2>&1 &
+    echo "API 代理已啟動：本機 4004 -> Gateway $GW_IP:4004"
 fi
 
 # 終止舊 session (如有) 並清理殘留進程
