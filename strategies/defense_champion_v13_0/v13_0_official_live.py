@@ -6,8 +6,8 @@ v13_0_official_live.py
 AutoTrade V13.0 Official (V13.0-2A) — 三引擎優先權強制切換單倉正式版實盤核心模組
 ================================================================================
 10 年 5M 同步時間軸嚴格撮合實證（692,838 根真實 5M K 線，全帳戶單倉硬鎖 <= 60 口 MES，11/11 年全勝）：
-- 期末淨值 $6,608,414 | CAGR 71.96% | MDD 7.51% | Calmar 9.59 | Sharpe 4.34 | 勝率 61.42% | PF 2.00
-- 2025 年 +$83,632（將 V12.1-D 硬鎖 60 口的 -$35,333 強勢翻正）| 2026 年 +$98,025
+- 期末淨值 $6,802,703 | CAGR 72.46% | MDD 7.45% | Calmar 9.73 | Sharpe 4.35 | 勝率 61.18% | PF 1.99（讓價 1 Tick 限價，成交率 99.6%）
+- 2025 年 +$144,305 | 2026 年 +$251,448（11/11 年全勝）
 - 優先權調度：S2 (日線多頭恐慌反彈) > S1 (16H 箱體反彈) > S3-F (高 ADX>22 趨勢衰竭＋雙向乖離回歸)
 - 內建 `build_dashboard_snapshot()` 供前端實盤儀表板直接渲染總覽列與 S2/S1/S3-F 三張紅綠燈卡片。
 """
@@ -296,6 +296,8 @@ def build_v13_0_trade_plan(
     sign = 1.0 if is_long else -1.0
     ex = full_cfg["entry_execution"]
     pm = full_cfg["position_management"]
+    offset_pts = float(ex.get("offset_pts", 0.25))
+    limit_px = round_tick(entry_price + sign * offset_pts, tick)
     return {
         "version": full_cfg["version"],
         "scheduler_mode": full_cfg["priority_scheduler"]["mode"],
@@ -305,7 +307,9 @@ def build_v13_0_trade_plan(
         "symbol": inst["micro_symbol"],
         "direction": direction.upper(),
         "order_type": ex["order_type"],
-        "entry_limit_price": round_tick(entry_price, tick),
+        "signal_close_price": round_tick(entry_price, tick),
+        "entry_offset_pts": offset_pts,
+        "entry_limit_price": limit_px,
         "entry_timeout_seconds": int(ex["timeout_seconds"]),
         "on_timeout": ex["on_timeout"],
         "max_hold_hours": float(pm["max_hold_hours"]),
@@ -585,5 +589,8 @@ if __name__ == "__main__":
     )
     assert len(snap["subsystems_cards"]) == 3
     assert snap["next_action"]["action"] == "PREEMPT_AND_SWITCH"
+    p_long = build_v13_0_trade_plan("S2_S2_1_PANIC", "LONG", 6005.0, 18.0, 150000.0, 150000.0, True, cfg)
+    p_short = build_v13_0_trade_plan("S3_HIGH_ADX_EXHAUSTION", "SHORT", 6058.0, 15.0, 150000.0, 150000.0, True, cfg)
+    assert p_long["entry_limit_price"] == 6005.25 and p_short["entry_limit_price"] == 6057.75, "1-tick offset failed"
     print("✅ V13.0-OFFICIAL + Dashboard Snapshot self-test passed!")
     print(json.dumps(snap, ensure_ascii=False, indent=2))

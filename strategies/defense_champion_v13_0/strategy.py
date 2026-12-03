@@ -657,7 +657,7 @@ CONFIG: Dict[str, Any] = {
     "entry_execution": {
         "order_type": "LIMIT",
         "limit_price_source": "SIGNAL_1H_CLOSE",
-        "offset_pts": 0.0,
+        "offset_pts": 0.25,
         "timeout_seconds": 300,
         "on_timeout": "CANCEL_NO_CHASE",
     },

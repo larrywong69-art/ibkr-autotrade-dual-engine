@@ -1580,6 +1580,26 @@ class LiveIBKRDualEngine:
             "tranche_c_contracts": c_c,
         }
 
+    def get_position_legs(self):
+        """(顯示用) 列出 V13 持倉的全部合約腿 (MES + ES)，供儀表板合計張數與浮動損益。
+        只供 write_status_file 讀取，不影響任何交易邏輯。"""
+        legs = []
+        if not self.ib or not self.ib.isConnected():
+            return legs
+        try:
+            positions = self.ib.positions(self.account_id)
+            for p in positions:
+                sym = p.contract.symbol
+                qty = abs(int(p.position))
+                if qty == 0 or sym not in ("MES", "ES"):
+                    continue
+                direction = "LONG" if p.position > 0 else "SHORT"
+                legs.append(self._build_position_snapshot(sym, qty, direction, p.avgCost))
+        except Exception as e:
+            logger.warning(f"讀取持倉分腿異常: {e}")
+        legs.sort(key=lambda s: {"MES": 0, "ES": 1}.get(s.get("symbol", ""), 9))
+        return legs
+
     def get_real_open_orders(self) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         """從 IBKR 分流拉取 MES (V4.3) 與 MNQ (V5.0) 的當前真實掛單"""
         if not self.ib or not self.ib.isConnected():
@@ -1775,6 +1795,100 @@ class LiveIBKRDualEngine:
             logger.warning(f"獲取 {symbol} 4H 宏觀趨勢異常: {e}")
 
         return cache
+
+    def _refresh_1h_telemetry(self, symbol: str, contract: Any) -> None:
+        """Display-only 1H 遙測快取刷新 (2026-12-03)：有倉時 MTF 段會被防重複開倉閘門跳過，
+        令 latest_telemetry_mes 喺重啟後一路係空（箱體高=低=市價，顯示「同步中...」）。
+        此方法每 300 秒拉一次 1H 歷史數據，只更新顯示用指標，唔評估訊號、唔落單、唔改 armed_setup。"""
+        if symbol != "MES":
+            return
+        if not self.ib or not self.ib.isConnected() or not contract:
+            return
+        now_ts = time.time()
+        last_ts = getattr(self, "_last_1h_telemetry_ts", {}).get(symbol, 0.0)
+        if now_ts - last_ts < 300.0:
+            return
+        try:
+            from mes_strategy.indicators import calculate_adx  # calculate_atr 是本檔案頂層自訂函數 (df, period)，唔係 indicators 嗰個
+            bars_1h = self.ib.reqHistoricalData(
+                contract,
+                endDateTime='',
+                durationStr='15 D',
+                barSizeSetting='1 hour',
+                whatToShow='TRADES',
+                useRTH=False,
+                formatDate=2,
+                timeout=15
+            )
+            if not bars_1h or len(bars_1h) < 30:
+                return
+            df_1h = util.df(bars_1h)
+            if 'date' in df_1h.columns:
+                df_1h['date'] = pd.to_datetime(df_1h['date'], utc=True)
+                df_1h = df_1h.set_index('date')
+            fallback_atr = 25.0
+            df_1h['atr14'] = calculate_atr(df_1h, period=14).fillna(fallback_atr)
+            macro = self.get_4h_macro_regime(contract, symbol)
+            idx_1h = len(df_1h) - 2
+            c_last = float(df_1h['close'].iloc[idx_1h])
+            o_last = float(df_1h['open'].iloc[idx_1h])
+            h_last = float(df_1h['high'].iloc[idx_1h])
+            l_last = float(df_1h['low'].iloc[idx_1h])
+            atr_val = float(df_1h['atr14'].iloc[idx_1h])
+            adx_s, pdi_s, mdi_s = calculate_adx(df_1h['high'], df_1h['low'], df_1h['close'], 14)
+            adx_val = float(adx_s.iloc[idx_1h]) if len(adx_s) > idx_1h and not np.isnan(adx_s.iloc[idx_1h]) else float(macro.get('adx_1h', 20.0))
+            adx_prev = float(adx_s.iloc[idx_1h - 1]) if idx_1h >= 1 and len(adx_s) > idx_1h - 1 and not np.isnan(adx_s.iloc[idx_1h - 1]) else adx_val
+            pdi_val = float(pdi_s.iloc[idx_1h]) if len(pdi_s) > idx_1h and not np.isnan(pdi_s.iloc[idx_1h]) else 0.0
+            mdi_val = float(mdi_s.iloc[idx_1h]) if len(mdi_s) > idx_1h and not np.isnan(mdi_s.iloc[idx_1h]) else 0.0
+            ema20_val = float(df_1h['close'].ewm(span=20, adjust=False).mean().iloc[idx_1h])
+            chg = df_1h['close'].diff()
+            ag = chg.clip(lower=0).ewm(alpha=0.5, adjust=False).mean()
+            al = (-chg).clip(lower=0).ewm(alpha=0.5, adjust=False).mean()
+            rsi2_s = (100.0 - 100.0 / (1.0 + ag / al.replace(0, np.nan))).fillna(50.0)
+            rsi2_prev = rsi2_s.shift(1).fillna(50.0)
+            rsi2_val = float(rsi2_prev.iloc[idx_1h]) if len(rsi2_prev) > idx_1h and not np.isnan(rsi2_prev.iloc[idx_1h]) else 50.0
+            box_slice = df_1h.iloc[max(0, idx_1h - 16):idx_1h]
+            b_high = float(box_slice['high'].max()) if len(box_slice) > 0 else c_last
+            b_low = float(box_slice['low'].min()) if len(box_slice) > 0 else c_last
+            if macro.get("c", 0.0) > 0 and macro.get("e50", 0.0) > 0:
+                bull = bool(float(macro.get("c")) > float(macro.get("e50")))
+            else:
+                _ema_long = df_1h['close'].ewm(span=min(len(df_1h), 350), adjust=False).mean().iloc[idx_1h]
+                bull = bool(float(df_1h['close'].iloc[idx_1h]) > float(_ema_long))
+            try:
+                _ts_1h = df_1h.index[idx_1h]
+                if isinstance(_ts_1h, pd.Timestamp):
+                    _et_1h = _ts_1h.tz_convert("America/New_York") if _ts_1h.tz is not None else _ts_1h.tz_localize("UTC").tz_convert("America/New_York")
+                    _et_h = int(_et_1h.hour)
+                else:
+                    _et_h = int(datetime.now(ZoneInfo("America/New_York")).hour)
+            except Exception:
+                _et_h = int(datetime.now(ZoneInfo("America/New_York")).hour)
+            if symbol in ("MES", "ES"):
+                self.latest_telemetry_mes = {
+                    "market_price": c_last,
+                    "atr_1h": atr_val,
+                    "adx_1h": adx_val,
+                    "rsi2_1h": rsi2_val,
+                    "box_16h_high": b_high,
+                    "box_16h_low": b_low,
+                    "adx14_prev": adx_prev,
+                    "pdi14": pdi_val,
+                    "mdi14": mdi_val,
+                    "ema20_1h": ema20_val,
+                    "bar_1h_open": o_last,
+                    "bar_1h_high": h_last,
+                    "bar_1h_low": l_last,
+                    "bar_1h_close": c_last,
+                    "bar_1h_et_hour": _et_h,
+                    "bar_1h_is_asia": (_et_h >= 16 or _et_h < 2),
+                    "bull_1d_ema50": bull,
+                }
+            if not hasattr(self, "_last_1h_telemetry_ts"):
+                self._last_1h_telemetry_ts = {}
+            self._last_1h_telemetry_ts[symbol] = now_ts
+        except Exception as e:
+            logger.warning(f"刷新 {symbol} 1H 遙測快取異常: {e}")
 
     def evaluate_1h_setup(
         self,
@@ -2240,11 +2354,11 @@ class LiveIBKRDualEngine:
             ver_label = "V13.0"
             subsys = getattr(signal, "subsystem", getattr(signal, "rule_code", "S1_V11_1_BOX"))
             if subsys == "S2_S2_1_PANIC" or getattr(signal, "rule_code", "") in ("S2", "S2_1"):
-                rule_desc = f"{ver_label} S2 日線牛市恐慌反彈 (Daily+1H過濾＋5M原價限價)"
+                rule_desc = f"{ver_label} S2 日線牛市恐慌反彈 (Daily+1H過濾＋5M讓價1Tick限價)"
             elif subsys == "S3_HIGH_ADX_EXHAUSTION":
                 rule_desc = f"{ver_label} S3-F 高 ADX 趨勢衰竭回歸 (ADX>22＋雙向乖離回歸)"
             else:
-                rule_desc = f"{ver_label} S1 16H箱體反彈 (ADX<=22過濾＋5M原價限價)"
+                rule_desc = f"{ver_label} S1 16H箱體反彈 (ADX<=22過濾＋5M讓價1Tick限價)"
         elif is_v12:
             ver_label = "V12.1" if (getattr(self, "strategy_version", "").startswith("v12.1") or getattr(self, "strategy_version", "") == "v12.1") else "V12.0"
             subsys = getattr(signal, "subsystem", getattr(signal, "rule_code", "S1_V11_1_BOX"))
@@ -3719,6 +3833,10 @@ class LiveIBKRDualEngine:
             return
         now_ts = time.time()
 
+        # Display-only 遙測刷新 (2026-12-03)：有倉時 MTF 段會被閘門跳過，此方法令箱體/指標
+        # 喺有倉期間都照樣更新；只更新顯示用快取，唔評估訊號、唔落單（內部每 300 秒先做一次）。
+        self._refresh_1h_telemetry(symbol, contract)
+
         # -----------------------------------------------------------------
         # 1. 連輸風控熔斷檢查與跨日自動重設 (美東時間基準)
         # -----------------------------------------------------------------
@@ -4755,7 +4873,7 @@ class LiveIBKRDualEngine:
             },
             "s3_exhaustion": s3_exhaustion,
             "execution_rules": {
-                "entry_mechanism": "1H 週期判定突破/反彈方向 ➔ 5M 原價限價單鎖定入場 (300 秒逾時不追價撤單)",
+                "entry_mechanism": "1H 週期判定突破/反彈方向 ➔ 5M 讓價 1 Tick 限價單鎖定入場 (多單 Close+0.25 / 空單 Close−0.25，300 秒逾時不追價撤單)",
                 "tp_levels": "TP1: +1.50R (減倉1/3，SL調至-0.20R) | TP2: +2.80R (減倉1/3，保本+0.75pt) | Runner: +4.00R (0.55 Trailing)",
                 "stop_loss": "MES >= 4.0 點 (約 1.20x ATR 初始止蝕) ＋ 雙向防穿倉市價守護 (Code 7007)",
                 "time_stop": "36 小時硬性超時止損 (持倉滿 36h 依市價平倉以釋放資金防悶磨)"
@@ -4770,12 +4888,25 @@ class LiveIBKRDualEngine:
         meta_map = getattr(self, "_active_trade_meta", {})
         pos_v43 = self._enrich_pos_with_orders(pos_v43, orders_v43, meta_map.get("MES"))
         pos_v50 = self._enrich_pos_with_orders(pos_v50, orders_v50, meta_map.get("MNQ"))
+        # V13 多腿持倉合計 (顯示用): MES + ES 兩腿合併計算總張數與總浮動損益。
+        # 修正 active_position 只顯示單腿的問題 (get_real_positions 會以後者覆蓋前者)。
+        if pos_v43:
+            try:
+                _legs = self.get_position_legs()
+                _legs = [l for l in _legs if l.get("direction") == pos_v43.get("direction")]
+                if _legs:
+                    pos_v43["legs"] = _legs
+                    pos_v43["total_contracts"] = sum(int(l.get("contracts", 0)) for l in _legs)
+                    pos_v43["total_unrealized_pnl"] = round(sum(float(l.get("unrealized_pnl", 0.0)) for l in _legs), 2)
+                    pos_v43["total_unrealized_pnl_hkd"] = round(sum(float(l.get("unrealized_pnl_hkd", 0.0)) for l in _legs), 2)
+            except Exception as e:
+                logger.warning(f"持倉分腿合計異常: {e}")
         trades_v43, trades_v50 = self.get_real_executions() if self.is_connected else ([], [])
 
         # 若官方 accountSummary/reqPnL 尚未回傳，改由即時持倉與今日成交紀錄加總并折算 HKD 補齊損益
         fx = self.usd_hkd_rate
         calc_unrealized = round(
-            (pos_v43.get("unrealized_pnl", 0.0) if pos_v43 else 0.0) +
+            (pos_v43.get("total_unrealized_pnl", pos_v43.get("unrealized_pnl", 0.0)) if pos_v43 else 0.0) +
             (pos_v50.get("unrealized_pnl", 0.0) if pos_v50 else 0.0),
             2
         )
@@ -4838,8 +4969,8 @@ class LiveIBKRDualEngine:
         is_v13 = getattr(self, "strategy_version", "").startswith("v13")
         if is_v13:
             strategy_id = "v13.0"
-            version_str = "v13.0 正式定版 (V13.0-2A) — 三引擎優先權強制切換單倉 S2 > S1 > S3-F ＋ 5M原價限價 ＋ 36h時間止損 (CAGR 71.96%)"
-            strategy_title = "V13.0 官方旗艦三引擎單倉實盤版 (V13.0-2A 單倉強制切換 S2 > S1 > S3-F ＋ 60 口硬鎖 ＋ 36h時間止損 ＋ 避開盤後沉寂期)"
+            version_str = "v13.0 正式定版 (V13.0-2A) — 三引擎優先權強制切換單倉 S2 > S1 > S3-F ＋ 5M讓價1Tick限價 ＋ 36h時間止損 (CAGR 72.46%)"
+            strategy_title = "V13.0 官方旗艦三引擎單倉實盤版 (V13.0-2A 單倉強制切換 S2 > S1 > S3-F ＋ 60 張硬鎖 ＋ 36h時間止損 ＋ 避開盤後沉寂期)"
         elif is_v12:
             strategy_id = "v12.1"
             version_str = "v12.1 正式定版 (V12.1-D) — 16H箱體 ＋ S2恐慌極值 ＋ 5M原價限價 ＋ 36h時間止損 (CAGR 70.1% 旗艦冠軍)"
@@ -5026,7 +5157,7 @@ class LiveIBKRDualEngine:
 
             # V13.0 官方旗艦三引擎單倉實況節點
             "v13": {
-                "name": "V13.0 正式定版三引擎單倉實盤版 (V13.0-2A S2 > S1 > S3-F 優先權強制切換 ＋ 60 口硬鎖 ＋ 36h時間止損)",
+                "name": "V13.0 正式定版三引擎單倉實盤版 (V13.0-2A S2 > S1 > S3-F 優先權強制切換 ＋ 60 張硬鎖 ＋ 36h時間止損)",
                 "strategy_id": "v13.0",
                 "symbol": "MES",
                 "active_contract": self.symbol_mes,
@@ -5039,7 +5170,7 @@ class LiveIBKRDualEngine:
                 "drawdown_throttle_mult": throttle_mult,
                 "allocated_pool_usd": round(self.pool_v43_usd, 2),
                 "mnq_status": "DISABLED_V13 (MNQ 全面停用)" if is_v13 else "ACTIVE",
-                "execution_mode": "5M 原價限價 (有效 300 秒，逾時撤單不追價 CANCEL_NO_CHASE)",
+                "execution_mode": "5M 讓價 1 Tick 限價 (有效 300 秒，逾時撤單不追價 CANCEL_NO_CHASE)",
                 "time_stop_hours": 36.0,
                 "subsystems": {
                     "S1": "16H Box Reversal (LB 16, Buffer 0.10x ATR, ADX<=22.0, Box>=2.5x ATR)",
@@ -5047,12 +5178,12 @@ class LiveIBKRDualEngine:
                     "S3-F": "High ADX Exhaustion Fade (ADX>22, 雙向乖離回歸, 與 S1/S2 互斥)"
                 },
                 "verified_10y_stats": {
-                    "cagr": "71.96%",
-                    "mdd": "7.51%",
-                    "sharpe": 4.34,
-                    "win_rate": "61.42%",
-                    "fill_rate": "96.4%",
-                    "profit_factor": 2.00,
+                    "cagr": "72.46%",
+                    "mdd": "7.45%",
+                    "sharpe": 4.35,
+                    "win_rate": "61.18%",
+                    "fill_rate": "99.6%",
+                    "profit_factor": 1.99,
                     "consecutive_win_years": "11/11 (100%)"
                 },
                 "active_position": pos_v43,

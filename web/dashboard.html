@@ -62,11 +62,11 @@
             </span>
             <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/15 text-indigo-400 border border-indigo-500/25 flex items-center gap-1.5">
               <span class="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse"></span>
-              S2 恐慌反彈 ＋ S1 箱體反轉 ＋ S3-F 高 ADX 衰竭 ＋ 36h 時間平倉 (CAGR 72.0% / MDD 7.5%)
+              S2 恐慌反彈 ＋ S1 箱體反轉 ＋ S3-F 高 ADX 衰竭 ＋ 36h 時間平倉 (CAGR 72.5% / MDD 7.5%)
             </span>
           </div>
           <p class="text-xs text-[var(--muted-foreground)] mt-1">
-            單一 IBKR 實體連線 • 1H 訊號判定 / 5M 原價限價入場 (300秒不追價) • CME 原生 STP 託管止蝕 ＋ 36h 硬性時間平倉保護
+            單一 IBKR 實體連線 • 1H 訊號判定 / 5M 讓價 1 Tick 限價入場 (300秒不追價) • CME 原生 STP 託管止蝕 ＋ 36h 硬性時間平倉保護
           </p>
         </div>
       </div>
@@ -227,10 +227,10 @@
           </div>
         </div>
 
-        <!-- 卡片 3: 今日累計已實現損益 -->
+        <!-- 卡片 3: 今日累計已實現盈虧 -->
         <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm">
           <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)] mb-2">
-            <span>已實現損益 (Realized PnL · HKD / USD)</span>
+            <span>已實現盈虧 (Realized PnL · HKD / USD)</span>
             <span class="text-emerald-500 font-medium bg-emerald-500/10 px-1.5 py-0.5 rounded" id="realized-pnl-pct">+0.00%</span>
           </div>
           <div class="text-2xl font-black text-slate-300 tracking-tight font-mono" id="realized-pnl">
@@ -256,7 +256,7 @@
           </div>
           <div class="flex items-center justify-between mt-2 pt-2 border-t border-[var(--border)] text-xs text-[var(--muted-foreground)]">
             <span>活動持倉狀態:</span>
-            <span class="font-semibold text-emerald-500 font-mono" id="active-positions-summary">MES: 0口 ｜ MNQ: 0口</span>
+            <span class="font-semibold text-emerald-500 font-mono" id="active-positions-summary">MES: 0張 ｜ MNQ: 0張</span>
           </div>
         </div>
 
@@ -418,7 +418,7 @@
             <div class="font-bold text-sm mt-0.5" id="sched-countdown">—</div>
           </div>
           <div class="p-2.5 rounded-lg bg-[var(--card)] border border-[var(--border)]">
-            <div class="text-[11px] text-[var(--muted-foreground)]">總口數 / DD 減速閥</div>
+            <div class="text-[11px] text-[var(--muted-foreground)]">總張數 / DD 減速閥</div>
             <div class="font-bold text-sm mt-0.5" id="sched-contracts">0 / 60 MES</div>
           </div>
         </div>
@@ -497,7 +497,7 @@
             </div>
           </div>
           <div class="text-[11px] text-[var(--muted-foreground)] bg-blue-500/5 p-2 rounded-lg border border-blue-500/10">
-            💡 <b>目前未成交原因</b>：市價浮動於 16H 箱體內部，尚未觸及上下邊緣緩衝區，嚴格遵守無信號不追單原則。
+            💡 <b>目前未成交原因</b>：<span id="s1-reason">市價浮動於 16H 箱體內部，尚未觸及上下邊緣緩衝區，嚴格遵守無信號不追單原則。</span>
           </div>
         </div>
 
@@ -532,7 +532,7 @@
             </div>
           </div>
           <div class="text-[11px] text-[var(--muted-foreground)] bg-emerald-500/5 p-2 rounded-lg border border-emerald-500/10">
-            💡 <b>目前未成交原因</b>：市場目前無劇烈急跌，1H RSI(2) 未觸發 &lt;= 6.0 之恐慌極值，資金處於最高防守狀態。
+            💡 <b>目前未成交原因</b>：<span id="s2-reason">市場目前無劇烈急跌，1H RSI(2) 未觸發 &lt;= 6.0 之恐慌極值，資金處於最高防守狀態。</span>
           </div>
         </div>
 
@@ -577,10 +577,10 @@
       <div class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
         <div class="p-3 rounded-xl bg-[var(--accent)]/60 border border-[var(--border)] space-y-1">
           <div class="font-bold text-[var(--foreground)] flex items-center gap-1">
-            <span>🎯</span><span>開倉執行 (5M 原價限價)</span>
+            <span>🎯</span><span>開倉執行 (5M 讓價 1 Tick 限價)</span>
           </div>
           <p class="text-[var(--muted-foreground)] text-[11px] leading-relaxed">
-            1H 判定訊號後，下發 5M 原價限價單 (Limit Order) 有效 300 秒。逾時未成交即自動撤單不追價 (Cancel No Chase)，將滑點壓縮至 0。
+            1H 判定訊號後，下發 5M 讓價 1 Tick 限價單 (Limit Order，多單 Close+0.25 / 空單 Close−0.25) 有效 300 秒。逾時未成交即自動撤單不追價 (Cancel No Chase)，5M 實測成交率 99.6%。
           </p>
         </div>
 
@@ -645,7 +645,7 @@
           <div class="flex items-center justify-between pb-3 border-b border-[var(--border)] flex-wrap gap-2">
             <div>
               <div class="flex items-center gap-2">
-                <span class="text-base font-bold text-blue-500">🔥 V13.0 三引擎單倉旗艦核心 (MES)</span>
+                <span class="text-base font-bold text-blue-500">🔥 V13.0 三引擎單倉旗艦核心 （標普）</span>
                 <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20" id="v43-contract-badge">
                   CME MESZ6
                 </span>
@@ -654,7 +654,7 @@
                 </span>
               </div>
               <div class="text-[11px] text-[var(--muted-foreground)] mt-0.5">
-                年化 70.1% ｜ 最大回撤 8.5% ｜ 夏普 4.52 ｜ 16H箱體 ＋ S2恐慌反彈 ｜ 5M原價限價 ｜ 36h時間止損
+                年化 72.5% ｜ 最大回撤 7.5% ｜ 夏普 4.35 ｜ 16H箱體 ＋ S2恐慌反彈 ｜ 5M讓價1Tick限價 ｜ 36h時間止損
               </div>
             </div>
 
@@ -678,7 +678,7 @@
             <div class="flex items-center gap-3 font-mono flex-wrap">
               <div><span class="text-[var(--muted-foreground)]">MES 市價:</span> <b class="font-bold text-blue-500 text-sm ml-0.5" id="compact-mes-price">-</b></div>
               <div class="text-[11px] text-[var(--muted-foreground)]">(買: <b class="text-emerald-500" id="compact-mes-bid">-</b> / 賣: <b class="text-rose-500" id="compact-mes-ask">-</b>)</div>
-              <div><span class="text-[var(--muted-foreground)]">持倉:</span> <b class="font-bold text-[var(--foreground)]" id="compact-mes-pos">⚪ 無持倉 (0口)</b></div>
+              <div><span class="text-[var(--muted-foreground)]">持倉:</span> <b class="font-bold text-[var(--foreground)]" id="compact-mes-pos">⚪ 無持倉 (0張)</b></div>
               <div><span class="text-[var(--muted-foreground)]">未實現:</span> <b class="font-bold text-[var(--muted-foreground)]" id="compact-mes-pnl">HK$ 0.00</b></div>
             </div>
             <div class="flex items-center gap-2">
@@ -709,14 +709,14 @@
             </div>
             <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
               <div class="text-[11px] text-[var(--muted-foreground)]">合約張數</div>
-              <div class="text-sm font-bold text-[var(--foreground)] mt-1 font-mono" id="v43-pos-qty">0 口</div>
+              <div class="text-sm font-bold text-[var(--foreground)] mt-1 font-mono" id="v43-pos-qty">0 張</div>
             </div>
             <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
               <div class="text-[11px] text-[var(--muted-foreground)]">開倉均價 (Entry)</div>
               <div class="text-sm font-bold text-[var(--foreground)] mt-1 font-mono" id="v43-pos-entry">-</div>
             </div>
             <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
-              <div class="text-[11px] text-[var(--muted-foreground)]">未實現損益 (HKD)</div>
+              <div class="text-[11px] text-[var(--muted-foreground)]">未實現盈虧 (HKD)</div>
               <div class="text-sm font-bold text-[var(--muted-foreground)] mt-1 font-mono" id="v43-pos-pnl">HK$ 0.00</div>
             </div>
             <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
@@ -838,14 +838,14 @@
               </div>
               <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
                 <div class="text-[11px] text-[var(--muted-foreground)]">合約張數</div>
-                <div class="text-sm font-bold text-[var(--foreground)] mt-1 font-mono" id="v50-pos-qty">0 口</div>
+                <div class="text-sm font-bold text-[var(--foreground)] mt-1 font-mono" id="v50-pos-qty">0 張</div>
               </div>
               <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
                 <div class="text-[11px] text-[var(--muted-foreground)]">開倉均價 (Entry)</div>
                 <div class="text-sm font-bold text-[var(--foreground)] mt-1 font-mono" id="v50-pos-entry">-</div>
               </div>
               <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
-                <div class="text-[11px] text-[var(--muted-foreground)]">未實現損益 (HKD)</div>
+                <div class="text-[11px] text-[var(--muted-foreground)]">未實現盈虧 (HKD)</div>
                 <div class="text-sm font-bold text-[var(--muted-foreground)] mt-1 font-mono" id="v50-pos-pnl">HK$ 0.00</div>
               </div>
               <div class="p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)]">
@@ -939,7 +939,7 @@
       <div id="trades-compact-strip" class="hidden p-3 rounded-xl bg-[var(--background)]/70 border border-[var(--border)] flex items-center justify-between text-xs">
         <div class="flex items-center gap-4 font-mono text-xs">
           <div><span class="text-[var(--muted-foreground)] font-sans">今日平倉組數:</span> <b class="text-[var(--foreground)] font-bold" id="compact-trades-count">0 組 (0 筆)</b></div>
-          <div><span class="text-[var(--muted-foreground)] font-sans">已實現損益:</span> <b class="font-bold" id="compact-trades-pnl">HK$ 0.00</b></div>
+          <div><span class="text-[var(--muted-foreground)] font-sans">已實現盈虧:</span> <b class="font-bold" id="compact-trades-pnl">HK$ 0.00</b></div>
         </div>
         <div class="flex items-center gap-2">
           <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-sans">IBKR 雙合約同步中</span>
@@ -960,7 +960,7 @@
               <th class="py-2.5 px-3">方向</th>
               <th class="py-2.5 px-3">訂單層級 / 狀態</th>
               <th class="py-2.5 px-3">合約張數</th>
-              <th class="py-2.5 px-3">倉價 / 平倉價</th>
+              <th class="py-2.5 px-3">開倉價 / 平倉價</th>
               <th class="py-2.5 px-3 text-right">盈虧 (US$ · 含手續費)</th>
             </tr>
           </thead>
@@ -1569,7 +1569,7 @@
         if (g.status === 'CLOSED') {
           statusBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-500/15 text-slate-300 border border-slate-500/25">開倉主單 · 已平倉 (${closeOrders.length}筆)</span>`;
         } else if (g.status === 'PARTIAL') {
-          statusBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/25">開倉主單 · 部份平倉 (${g.closed_contracts}/${g.contracts}口)</span>`;
+          statusBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/25">開倉主單 · 部份平倉 (${g.closed_contracts}/${g.contracts}張)</span>`;
         } else if (g.status === 'ORPHAN_CLOSE') {
           statusBadge = '<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-500/15 text-blue-400 border border-blue-500/25">跨日平倉單</span>';
         } else {
@@ -1577,7 +1577,7 @@
         }
 
         const openPriceText = (g.open_price !== null && g.open_price !== undefined && Number(g.open_price) > 0)
-          ? `<span class="text-[10px] text-[var(--muted-foreground)] mr-1">倉價</span><span class="font-bold text-[var(--foreground)]">${Number(g.open_price).toFixed(2)}</span>`
+          ? `<span class="text-[10px] text-[var(--muted-foreground)] mr-1">開倉價</span><span class="font-bold text-[var(--foreground)]">${Number(g.open_price).toFixed(2)}</span>`
           : '<span class="text-[11px] text-[var(--muted-foreground)]">早於查詢視窗</span>';
 
         let groupPnlHtml = '<span class="text-[11px] text-amber-400 font-medium">持倉中</span>';
@@ -1600,7 +1600,7 @@
           <td class="py-2.5 px-3">${symBadge}</td>
           <td class="py-2.5 px-3">${dirBadge}</td>
           <td class="py-2.5 px-3">${statusBadge}</td>
-          <td class="py-2.5 px-3 font-mono font-bold">${g.contracts || 1} 口</td>
+          <td class="py-2.5 px-3 font-mono font-bold">${g.contracts || 1} 張</td>
           <td class="py-2.5 px-3 font-mono">${openPriceText}</td>
           <td class="py-2.5 px-3 text-right font-mono">${groupPnlHtml}</td>
         `;
@@ -1622,7 +1622,7 @@
             <td class="py-2 px-3 pl-5 text-[var(--muted-foreground)]">└ 平倉子單</td>
             <td class="py-2 px-3 text-[var(--muted-foreground)] font-medium">${escapeHtml(co.action_label || '平倉')}</td>
             <td class="py-2 px-3"><span class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] text-[10px] text-[var(--muted-foreground)]">${subTag}</span>${refText}</td>
-            <td class="py-2 px-3 font-mono text-[var(--muted-foreground)]">${co.contracts || 1} 口</td>
+            <td class="py-2 px-3 font-mono text-[var(--muted-foreground)]">${co.contracts || 1} 張</td>
             <td class="py-2 px-3 font-mono">${closePriceStr}</td>
             <td class="py-2 px-3 text-right font-mono text-[var(--muted-foreground)]/60">—</td>
           `;
@@ -1646,7 +1646,7 @@
         return;
       }
 
-      if (countEl) countEl.innerText = `${orders.length} 筆生效`;
+      if (countEl) countEl.innerText = `${orders.length} 張生效`;
       container.innerHTML = '';
 
       orders.forEach(ord => {
@@ -1678,7 +1678,7 @@
           <div class="flex items-center justify-between text-xs pt-1 border-t border-[var(--border)]/60">
             <div class="flex items-center gap-1.5">
               <span class="font-medium text-[var(--foreground)]">${ord.action}</span>
-              <span class="font-bold font-mono text-[var(--foreground)]">${qtyVal} 口</span>
+              <span class="font-bold font-mono text-[var(--foreground)]">${qtyVal} 張</span>
             </div>
             <div class="flex items-center gap-2">
               <span class="text-[var(--muted-foreground)]">價格:</span>
@@ -2000,7 +2000,7 @@
           }
         }
 
-        // 2. 已實現損益（統一以 HKD 與 USD 雙幣精準對齊顯示）
+        // 2. 已實現盈虧（統一以 HKD 與 USD 雙幣精準對齊顯示）
         if (data.realized_pnl !== undefined || data.realized_pnl_hkd !== undefined) {
           const realizedHkd = data.realized_pnl_hkd !== undefined
             ? (Number(data.realized_pnl_hkd) || 0)
@@ -2082,21 +2082,30 @@
               dirEl.innerText = p43.direction === 'LONG' ? '🟢 好倉 LONG' : '🔴 淡倉 SHORT';
               dirEl.className = p43.direction === 'LONG' ? 'text-sm font-bold text-emerald-500 mt-1' : 'text-sm font-bold text-rose-500 mt-1';
             }
-            if (qtyEl) qtyEl.innerText = `${p43.contracts} 口`;
-            if (entryEl) entryEl.innerText = p43.entry_price ? p43.entry_price.toFixed(2) : '-';
+            if (qtyEl) {
+              if (p43.legs && p43.legs.length > 1) {
+                const sortedLegs = [...p43.legs].sort((a, b) => (a.symbol === 'ES' ? 0 : 1) - (b.symbol === 'ES' ? 0 : 1));
+                qtyEl.innerHTML = sortedLegs.map(l => `${l.contracts} ${l.symbol}`).join('<br>');
+              } else {
+                qtyEl.innerText = `${p43.total_contracts || p43.contracts} 張`;
+              }
+            }
+            if (entryEl) entryEl.innerText = (p43.legs && p43.legs.length > 1) ? p43.legs.map(l => `${l.symbol} ${Number(l.entry_price).toFixed(2)}`).join('｜') : (p43.entry_price ? p43.entry_price.toFixed(2) : '-');
             if (slEl) slEl.innerText = p43.current_sl ? p43.current_sl.toFixed(2) : '-';
             if (trailEl) trailEl.innerText = p43.is_trailing_active ? '⚡ Trailing 生效中' : '等待 1.9R 啟動';
             if (pnlEl) {
-              const uHkd = p43.unrealized_pnl_hkd !== undefined
-                ? (Number(p43.unrealized_pnl_hkd) || 0)
-                : ((Number(p43.unrealized_pnl) || 0) * fxRate);
+              const uHkd = (p43.total_unrealized_pnl_hkd !== undefined)
+                ? (Number(p43.total_unrealized_pnl_hkd) || 0)
+                : (p43.unrealized_pnl_hkd !== undefined
+                  ? (Number(p43.unrealized_pnl_hkd) || 0)
+                  : ((Number(p43.unrealized_pnl) || 0) * fxRate));
               pnlEl.innerText = formatSignedHkd(uHkd);
               pnlEl.className = uHkd > 0 ? 'text-sm font-bold text-emerald-500 mt-1 font-mono' : (uHkd < 0 ? 'text-sm font-bold text-rose-500 mt-1 font-mono' : 'text-sm font-bold text-[var(--muted-foreground)] mt-1 font-mono');
             }
             if (sumEl) sumEl.innerText = `TP1: ${p43.tp1_price ? p43.tp1_price.toFixed(2) : '-'} ｜ TP2: ${p43.tp2_price ? p43.tp2_price.toFixed(2) : '-'}`;
           } else {
             if (dirEl) { dirEl.innerText = '⚪ 無持倉'; dirEl.className = 'text-sm font-bold text-[var(--muted-foreground)] mt-1'; }
-            if (qtyEl) qtyEl.innerText = '0 口';
+            if (qtyEl) qtyEl.innerText = '0 張';
             if (entryEl) entryEl.innerText = '-';
             if (slEl) slEl.innerText = '-';
             if (trailEl) trailEl.innerText = '等待信號';
@@ -2147,7 +2156,7 @@
               dirEl.innerText = p50.direction === 'LONG' ? '🟢 好倉 LONG' : '🔴 淡倉 SHORT';
               dirEl.className = p50.direction === 'LONG' ? 'text-sm font-bold text-emerald-500 mt-1' : 'text-sm font-bold text-rose-500 mt-1';
             }
-            if (qtyEl) qtyEl.innerText = `${p50.contracts} 口`;
+            if (qtyEl) qtyEl.innerText = `${p50.contracts} 張`;
             if (entryEl) entryEl.innerText = p50.entry_price ? p50.entry_price.toFixed(2) : '-';
             if (slEl) slEl.innerText = p50.current_sl ? p50.current_sl.toFixed(2) : '-';
             if (pnlEl) {
@@ -2160,7 +2169,7 @@
             if (sumEl) sumEl.innerText = `TP1: ${p50.tp1_price ? p50.tp1_price.toFixed(2) : '-'} (60%) ｜ TP2: ${p50.tp2_price ? p50.tp2_price.toFixed(2) : '-'} (25%)`;
           } else {
             if (dirEl) { dirEl.innerText = '⚪ 無持倉'; dirEl.className = 'text-sm font-bold text-[var(--muted-foreground)] mt-1'; }
-            if (qtyEl) qtyEl.innerText = '0 口';
+            if (qtyEl) qtyEl.innerText = '0 張';
             if (entryEl) entryEl.innerText = '-';
             if (slEl) slEl.innerText = '-';
             if (pnlEl) { pnlEl.innerText = 'HK$ 0.00'; pnlEl.className = 'text-sm font-bold text-[var(--muted-foreground)] mt-1 font-mono'; }
@@ -2172,7 +2181,7 @@
         }
 
         // 6. 整合持倉狀態摘要與雙盤浮動損益更新（統一以 HKD 表示）
-        const p43Cnt = (v43 && v43.active_position) ? v43.active_position.contracts : 0;
+        const p43Cnt = (v43 && v43.active_position) ? (v43.active_position.total_contracts || v43.active_position.contracts) : 0;
         const p50Cnt = (v50 && v50.active_position) ? v50.active_position.contracts : 0;
         const p43UHkd = (v43 && v43.active_position)
           ? (v43.active_position.unrealized_pnl_hkd !== undefined ? (Number(v43.active_position.unrealized_pnl_hkd) || 0) : ((Number(v43.active_position.unrealized_pnl) || 0) * fxRate))
@@ -2198,7 +2207,7 @@
         }
         const posSumEl = document.getElementById('active-positions-summary');
         const posBadge = document.getElementById('pos-status-badge');
-        if (posSumEl) posSumEl.innerText = `MES: ${p43Cnt}口 ｜ MNQ: ${p50Cnt}口`;
+        if (posSumEl) posSumEl.innerText = `MES: ${p43Cnt}張 ｜ MNQ: ${p50Cnt}張`;
         if (posBadge) {
           if (p43Cnt > 0 || p50Cnt > 0) {
             posBadge.innerText = `運作中 (MES:${p43Cnt} / MNQ:${p50Cnt})`;
@@ -2257,7 +2266,7 @@
           const cMesPnl = document.getElementById('compact-mes-pnl');
           const p43 = v43.active_position;
           if (p43) {
-            if (cMesPos) cMesPos.innerText = `${p43.direction === 'LONG' ? '🟢 做多' : '🔴 做空'} (${p43.contracts}口 @ ${p43.entry_price ? p43.entry_price.toFixed(2) : '-'})`;
+            if (cMesPos) cMesPos.innerText = `${p43.direction === 'LONG' ? '🟢 做多' : '🔴 做空'} (${p43.total_contracts || p43.contracts}張 @ ${(p43.legs && p43.legs.length > 1) ? p43.legs.map(l => l.symbol + ' ' + Number(l.entry_price).toFixed(2)).join('｜') : (p43.entry_price ? p43.entry_price.toFixed(2) : '-')})`;
             if (cMesPnl) {
               const uHkd = p43.unrealized_pnl_hkd !== undefined
                 ? (Number(p43.unrealized_pnl_hkd) || 0)
@@ -2266,7 +2275,7 @@
               cMesPnl.className = uHkd > 0 ? 'font-bold text-emerald-500' : (uHkd < 0 ? 'font-bold text-rose-500' : 'font-bold text-[var(--muted-foreground)]');
             }
           } else {
-            if (cMesPos) cMesPos.innerText = '⚪ 無持倉 (0口)';
+            if (cMesPos) cMesPos.innerText = '⚪ 無持倉 (0張)';
             if (cMesPnl) {
               cMesPnl.innerText = 'HK$ 0.00';
               cMesPnl.className = 'font-bold text-[var(--muted-foreground)]';
@@ -2368,6 +2377,35 @@
               s1Dz.innerText = tele.is_dead_zone ? '⚠️ 沉寂期中' : '🟢 時段合格';
               s1Dz.className = tele.is_dead_zone ? 'font-mono font-bold text-rose-400' : 'font-mono font-bold text-emerald-400';
             }
+            const s1Reason = document.getElementById('s1-reason');
+            if (s1Reason) {
+              try {
+                const px = Number(tele.market_price);
+                const s1ind = tele.indicators || {};
+                const bhi = Number(s1ind.box_16h_high), blo = Number(s1ind.box_16h_low);
+                const bc = s1.boundary_cond || {};
+                const tShort = Number(bc.target_short), tLong = Number(bc.target_long);
+                const nOrders = Array.isArray(data.open_orders) ? data.open_orders.length : 0;
+                const hasPos = !!(data.active_position || (tele.scheduler && tele.scheduler.active_subsystem));
+                const _now = new Date();
+                const _nc = new Date(_now); _nc.setMinutes(0, 0, 0); _nc.setHours(_now.getHours() + 1);
+                const _hh = String(_nc.getHours()).padStart(2, '0') + ':00';
+                let txt = '';
+                if (hasPos) txt = '已有持倉（V13 單倉制），等平倉或優先權強切先再評估新訊號。';
+                else if (nOrders > 0) txt = '訊號已觸發，入場限價單掛緊（300 秒內未成交會自動撤單，唔追價）。';
+                else if (tele.is_dead_zone) txt = '而家係美東 16:00–19:59 沉寂時段，暫停開倉。';
+                else if (s1.adx_cond && !s1.adx_cond.pass) txt = '1H ADX 超過 22，S1 休眠，交由 S3-F 主導。';
+                else if (s1.width_cond && !s1.width_cond.pass) txt = '箱體寬度未夠 2.5x ATR，盈利空間不足，S1 唔開火。';
+                else if (isFinite(px) && isFinite(bhi) && isFinite(blo) && bhi > blo) {
+                  if (px >= bhi) txt = '市價 ' + px.toFixed(2) + ' 已升穿箱頂 ' + bhi.toFixed(2) + '（突破，唔係反彈），S1 唔追單，等 ' + _hh + ' 收盤確認係真突破定假突破。';
+                  else if (px <= blo) txt = '市價 ' + px.toFixed(2) + ' 已跌穿箱底 ' + blo.toFixed(2) + '（突破，唔係反彈），S1 唔追單，等 ' + _hh + ' 收盤確認係真突破定假突破。';
+                  else if (isFinite(tShort) && px >= tShort) txt = '市價 ' + px.toFixed(2) + ' 已觸及上邊界緩衝區（做空就緒），等緊呢支 1H K 棒 ' + _hh + ' 收盤確認，收盤要係陰燭先開火。';
+                  else if (isFinite(tLong) && px <= tLong) txt = '市價 ' + px.toFixed(2) + ' 已觸及下邊界緩衝區（做多就緒），等緊呢支 1H K 棒 ' + _hh + ' 收盤確認，收盤要係陽燭先開火。';
+                  else txt = '市價 ' + px.toFixed(2) + ' 喺 16H 箱體內部，離上邊界 ' + (bhi - px).toFixed(2) + ' 點、下邊界 ' + (px - blo).toFixed(2) + ' 點，未觸及邊緣緩衝區，嚴格遵守無信號不追單原則。';
+                }
+                if (txt) s1Reason.innerText = txt;
+              } catch (e) { /* 保持原有靜態文字 */ }
+            }
           }
           if (tele.s2_panic) {
             const s2 = tele.s2_panic;
@@ -2387,6 +2425,28 @@
             if (s2Adx && s2.adx_cond) {
               s2Adx.innerText = `${s2.adx_cond.current} (${s2.adx_cond.pass ? '🟢 動能符合' : '⚪ 動能不足'})`;
               s2Adx.className = s2.adx_cond.pass ? 'font-mono font-bold text-emerald-400' : 'font-mono font-bold text-slate-400';
+            }
+            const s2Reason = document.getElementById('s2-reason');
+            if (s2Reason) {
+              try {
+                const rsi2v = s2.rsi2_cond ? Number(s2.rsi2_cond.current) : NaN;
+                const adx2v = s2.adx_cond ? Number(s2.adx_cond.current) : NaN;
+                const nOrders2 = Array.isArray(data.open_orders) ? data.open_orders.length : 0;
+                const hasPos2 = !!(data.active_position || (tele.scheduler && tele.scheduler.active_subsystem));
+                let txt2 = '';
+                if (hasPos2) txt2 = '已有持倉（V13 單倉制），等平倉或優先權強切先再評估新訊號。';
+                else if (nOrders2 > 0) txt2 = '訊號已觸發，入場限價單掛緊（300 秒內未成交會自動撤單，唔追價）。';
+                else if (tele.is_dead_zone) txt2 = '而家係美東 16:00–19:59 沉寂時段，暫停開倉。';
+                else if (s2.ready) txt2 = 'S2 恐慌條件齊備（1H RSI(2) ' + (isFinite(rsi2v) ? rsi2v.toFixed(1) : '≤6.0') + '），訊號已觸發，等緊入場限價單。';
+                else if (s2.rsi2_cond && !s2.rsi2_cond.pass && isFinite(rsi2v)) {
+                  if (rsi2v > 80) txt2 = '1H RSI(2) 目前 ' + rsi2v.toFixed(1) + '，極度超買，完全唔係恐慌擋售，S2 唔會開火。';
+                  else if (rsi2v > 20) txt2 = '1H RSI(2) 目前 ' + rsi2v.toFixed(1) + '，未跌至恐慌閾值 6.0，仲差 ' + (rsi2v - 6).toFixed(1) + '，市場\u5187恐慌擋售。';
+                  else txt2 = '1H RSI(2) 已回落至 ' + rsi2v.toFixed(1) + '，接近恐慌閾值 6.0，密切留意。';
+                }
+                else if (s2.adx_cond && !s2.adx_cond.pass) txt2 = '1H RSI(2) 已觸底，但 1H ADX 只有 ' + (isFinite(adx2v) ? adx2v.toFixed(1) : '—') + '（未夠 15），動能不足，S2 唔開火。';
+                else if (s2.macro_cond && !s2.macro_cond.pass) txt2 = '日線唔係多頭體系（Close 未企穩 EMA50），S2 唔開火。';
+                if (txt2) s2Reason.innerText = txt2;
+              } catch (e) { /* 保持原有靜態文字 */ }
             }
           }
           if (tele.s3_exhaustion) {
@@ -2480,8 +2540,8 @@
                 const dirTxt = pos.direction === 'LONG' ? '🟢 做多 (LONG)' : '🔴 做空 (SHORT)';
                 posBanner.innerHTML = `
                   <div class="flex flex-wrap items-center justify-between gap-2">
-                    <span class="font-bold text-blue-400">🔥 當前運作持倉: ${pos.symbol} ${pos.contracts}口 ${dirTxt} @ ${pos.entry_price.toFixed(2)}</span>
-                    <span class="font-mono text-xs">浮動損益: <b class="${pos.unrealized_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${pos.unrealized_pnl >= 0 ? '+' : ''}$${pos.unrealized_pnl.toFixed(2)} USD</b></span>
+                    <span class="font-bold text-blue-400">🔥 當前運作持倉: ${(pos.legs && pos.legs.length) ? pos.legs.map(l => l.symbol + ' ' + l.contracts + '張').join(' + ') : (pos.symbol + ' ' + pos.contracts + '張')} ${dirTxt} @ ${pos.entry_price.toFixed(2)}</span>
+                    <span class="font-mono text-xs">浮動損益: <b class="${(pos.total_unrealized_pnl ?? pos.unrealized_pnl) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${(pos.total_unrealized_pnl ?? pos.unrealized_pnl) >= 0 ? '+' : ''}$${(pos.total_unrealized_pnl ?? pos.unrealized_pnl).toFixed(2)} USD</b></span>
                   </div>
                   <div class="text-xs text-[var(--muted-foreground)] flex flex-wrap gap-4 pt-1 font-mono">
                     <span>已持倉: <b>${pos.hold_hours} 小時</b></span>
@@ -2688,7 +2748,7 @@
             <div class="flex items-center justify-between py-1 px-2 rounded-lg bg-[var(--card)]/70 border border-[var(--border)] text-[11px] font-mono">
               <div class="flex items-center gap-2 min-w-0">
                 <span class="font-bold text-[var(--foreground)]">${escapeHtml(t.symbol || 'MES')}</span>
-                <span class="text-[var(--muted-foreground)]">${dirTxt} ${t.contracts || 1}口</span>
+                <span class="text-[var(--muted-foreground)]">${dirTxt} ${t.contracts || 1}張</span>
                 <span class="text-[var(--muted-foreground)] truncate">倉 ${openP} → 平 ${closeP}</span>
               </div>
               <span class="font-bold ${color} shrink-0">${pnlTxt}</span>
@@ -3063,9 +3123,9 @@
                       <th class="pb-2">時間</th>
                       <th class="pb-2">合約</th>
                       <th class="pb-2">方向</th>
-                      <th class="pb-2 text-right">口數</th>
+                      <th class="pb-2 text-right">張數</th>
                       <th class="pb-2 text-right">成交價</th>
-                      <th class="pb-2 text-right">實現損益</th>
+                      <th class="pb-2 text-right">實現盈虧</th>
                       <th class="pb-2 text-right">佣金</th>
                       <th class="pb-2 text-right">淨損益</th>
                     </tr>
