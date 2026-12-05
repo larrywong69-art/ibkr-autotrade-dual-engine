@@ -64,3 +64,14 @@ mes_trades_*.csv
 
 remote_vm.sh
 scripts/remote_vm.sh
+
+# V14 Hub runtime state, exports & backup files
+v14_telemetry.json
+v14_trades.json
+shadow_leaderboard.json
+v14_autotrade/*_state.json
+v14_autotrade/*.csv
+v14_autotrade/*.json.bak-*
+v14_autotrade/*.py.bak-*
+v14_autotrade/daily_reports/
+*.bak-*

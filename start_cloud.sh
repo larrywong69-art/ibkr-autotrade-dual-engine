@@ -50,8 +50,10 @@ tmux send-keys -t autotrade:Server "cd $DIR && $PYTHON_BIN server.py 8080" C-m
 tmux new-window -t autotrade -n "Tunnel"
 tmux send-keys -t autotrade:Tunnel "cd $DIR && $PYTHON_BIN tunnel_manager.py" C-m
 
-tmux new-window -t autotrade -n "Engine"
-tmux send-keys -t autotrade:Engine "cd $DIR && $PYTHON_BIN live_ibkr_dual_engine.py" C-m
+# V14 2026-12-04: V13 engine retired - live trading moved to systemd v14-hub (V14.0_O + 5 shadows).
+# Engine window disabled so a reboot cannot restart V13 alongside the hub (same paper account).
+# tmux new-window -t autotrade -n "Engine"
+# tmux send-keys -t autotrade:Engine "cd $DIR && $PYTHON_BIN live_ibkr_dual_engine.py" C-m
 
 if command -v websockify &> /dev/null; then
     tmux new-window -t autotrade -n "noVNC"

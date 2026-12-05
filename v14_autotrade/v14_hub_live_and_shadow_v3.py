@@ -1,0 +1,1236 @@
+#!/usr/bin/env python3
+"""
+V14_SingleProcess_Live_And_Shadow_Hub v3 (Zero-Pandas < 60MB RAM + Full 5M Sync & Persistence)
+==============================================================================================
+Upgrades in v3:
+  1. ALL 5 Shadow strategies receive every closed 5M candle simultaneously for 5M SL/TP/Time-Stop
+     management AND update shadow_state.json + shadow_leaderboard.json every 5 minutes.
+     (Signal generation stays faithful to each strategy's verified timeframe: 5M for V14.1_T,
+      1H close for V13.0 / V12.1 / STOCK_V1_R6H / V9.3.)
+  2. Full atomic JSON persistence (`shadow_state.json`) for all 5 shadow strategies:
+     preserves virtual equity, peak, MDD, win/loss/PF counters, cooldown locks, and open positions
+     across VM reboots or systemd restarts.
+  3. Daily ET 17:00 automated 6-strategy CSV + Markdown export & non-blocking rclone sync to Drive.
+"""
+
+from __future__ import annotations
+import csv
+import json
+import logging
+import math
+import os
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Optional
+from zoneinfo import ZoneInfo
+
+from ib_insync import IB, Contract, Future, MarketOrder, StopOrder
+
+
+# ==========================================
+# 1. Pure-Python Online Causal Indicators
+# ==========================================
+def snap_tick(price: float, tick: float = 0.25) -> float:
+    return round(round(price / tick) * tick, 2)
+
+
+def calc_comm(lots: int) -> float:
+    return (lots // 10) * 2.25 + (lots % 10) * 0.62
+
+
+def atomic_write_json(path: Path, payload: Any) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+class OnlineBarIndicators:
+    def __init__(self, box_lb: int = 16, box_lb_alt: int = 20, atr_len: int = 14, adx_len: int = 14, ac_win: int = 250):
+        self.box_lb = box_lb
+        self.box_lb_alt = box_lb_alt
+        self.a_atr = 1.0 / atr_len
+        self.a_adx = 1.0 / adx_len
+        self.a20, self.a50, self.a200 = 2.0 / 21.0, 2.0 / 51.0, 2.0 / 201.0
+        self.ac_win = ac_win
+
+        self.n = 0
+        self.prev_h = self.prev_l = self.prev_c = None
+        self.atr = None
+        self.pdm = self.mdm = self.pdi = self.mdi = 0.0
+        self.adx = self.adx_prev = None
+        self.ema20 = self.ema50 = self.ema200 = None
+        self.rsi2_up = self.rsi2_dn = 0.0
+        self.rsi2 = self.rsi2_prev = 50.0
+
+        self.hist_h = deque(maxlen=max(box_lb, box_lb_alt))
+        self.hist_l = deque(maxlen=max(box_lb, box_lb_alt))
+        self.prev_ret = None
+        self.pairs = deque(maxlen=ac_win)
+        self.sx = self.sy = self.sxx = self.syy = self.sxy = 0.0
+
+    def _push_ret(self, r: float) -> None:
+        if self.prev_ret is not None:
+            x, y = r, self.prev_ret
+            if len(self.pairs) == self.ac_win:
+                ox, oy = self.pairs[0]
+                self.sx -= ox; self.sy -= oy
+                self.sxx -= ox * ox; self.syy -= oy * oy; self.sxy -= ox * oy
+            self.pairs.append((x, y))
+            self.sx += x; self.sy += y
+            self.sxx += x * x; self.syy += y * y; self.sxy += x * y
+        self.prev_ret = r
+
+    def _get_ac(self) -> float:
+        m = len(self.pairs)
+        if m < self.ac_win:
+            return -0.05
+        num = m * self.sxy - self.sx * self.sy
+        dx = m * self.sxx - self.sx * self.sx
+        dy = m * self.syy - self.sy * self.sy
+        return 0.0 if (dx <= 1e-18 or dy <= 1e-18) else num / math.sqrt(dx * dy)
+
+    def update(self, ts: datetime, o: float, h: float, l: float, c: float) -> Optional[dict[str, Any]]:
+        bh16 = max(list(self.hist_h)[-self.box_lb:]) if len(self.hist_h) >= self.box_lb else None
+        bl16 = min(list(self.hist_l)[-self.box_lb:]) if len(self.hist_l) >= self.box_lb else None
+        bh20 = max(self.hist_h) if len(self.hist_h) >= self.box_lb_alt else None
+        bl20 = min(self.hist_l) if len(self.hist_l) >= self.box_lb_alt else None
+
+        self.rsi2_prev = self.rsi2
+        self.adx_prev = self.adx
+
+        if self.prev_c is None:
+            self.atr = max(h - l, 0.25)
+            self.ema20 = self.ema50 = self.ema200 = c
+            self.adx = self.adx_prev = 20.0
+        else:
+            tr = max(h - l, abs(h - self.prev_c), abs(l - self.prev_c))
+            self.atr = (1.0 - self.a_atr) * self.atr + self.a_atr * tr
+            up, dn = h - self.prev_h, self.prev_l - l
+            p = up if (up > dn and up > 0) else 0.0
+            m = dn if (dn > up and dn > 0) else 0.0
+            self.pdm = (1.0 - self.a_adx) * self.pdm + self.a_adx * p
+            self.mdm = (1.0 - self.a_adx) * self.mdm + self.a_adx * m
+            if self.atr > 0:
+                self.pdi = 100.0 * self.pdm / self.atr
+                self.mdi = 100.0 * self.mdm / self.atr
+                dx = 100.0 * abs(self.pdi - self.mdi) / (self.pdi + self.mdi) if (self.pdi + self.mdi) > 0 else 0.0
+                self.adx = (1.0 - self.a_adx) * self.adx + self.a_adx * dx
+
+            self.ema20 = (1.0 - self.a20) * self.ema20 + self.a20 * c
+            self.ema50 = (1.0 - self.a50) * self.ema50 + self.a50 * c
+            self.ema200 = (1.0 - self.a200) * self.ema200 + self.a200 * c
+
+            chg = c - self.prev_c
+            self.rsi2_up = 0.5 * self.rsi2_up + 0.5 * (chg if chg > 0 else 0.0)
+            self.rsi2_dn = 0.5 * self.rsi2_dn + 0.5 * (-chg if chg < 0 else 0.0)
+            self.rsi2 = 100.0 if self.rsi2_dn == 0 else 100.0 - (100.0 / (1.0 + self.rsi2_up / self.rsi2_dn))
+            if self.prev_c > 0:
+                self._push_ret(chg / self.prev_c)
+
+        self.n += 1
+        self.prev_h, self.prev_l, self.prev_c = h, l, c
+        self.hist_h.append(h); self.hist_l.append(l)
+
+        if self.n < 30 or bh16 is None or self.atr <= 0:
+            return None
+        rng = h - l
+        return {
+            "ts": ts, "hr": ts.hour, "o": o, "h": h, "l": l, "c": c,
+            "atr": self.atr, "adx": self.adx, "adx_prev": self.adx_prev or self.adx,
+            "pdi": self.pdi, "mdi": self.mdi,
+            "ema20": self.ema20, "ema50": self.ema50, "ema200": self.ema200,
+            "bh16": bh16, "bl16": bl16, "box16": bh16 - bl16,
+            "bh20": bh20 or bh16, "bl20": bl20 or bl16, "box20": (bh20 - bl20) if bh20 else (bh16 - bl16),
+            "bar_atr": rng / self.atr, "cpos": (c - l) / rng if rng > 0 else 0.5,
+            "rsi2_prev": self.rsi2_prev, "ac": self._get_ac(),
+            "is_asia": ts.hour in {18, 19, 20, 21, 22, 23, 0, 1, 2},
+        }
+
+
+# ==========================================
+# 2. Signal Evaluators (V14, V13, V12, R6h, V9.3)
+# ==========================================
+def eval_v14_signal(f: dict[str, Any], use_s1: bool, use_s3: bool, min_sl_pts: float) -> Optional[tuple[str, int, float]]:
+    if f["hr"] in {16, 17, 18, 19, 20}:
+        return None
+    atr, adx = f["atr"], f["adx"]
+    if atr < min_sl_pts or f["bar_atr"] > 1.8 or adx > 50.0 or f["ac"] > -0.01:
+        return None
+    short_ok = not ((f["c"] > f["ema200"]) and (f["ema50"] > f["ema200"]))
+    if use_s1 and adx <= 22.0 and f["box16"] >= 2.5 * atr:
+        if f["l"] <= f["bl16"] + 0.10 * atr and f["c"] >= f["bl16"] - 0.30 * atr:
+            return ("S1_BOX_REV", 1, snap_tick(atr))
+        if short_ok and f["h"] >= f["bh16"] - 0.10 * atr and f["c"] <= f["bh16"] + 0.30 * atr:
+            return ("S1_BOX_REV", -1, snap_tick(atr))
+    if use_s3 and adx > 22.0 and f["ac"] <= -0.02:
+        dist = f["c"] - f["ema20"]
+        if dist <= -1.8 * atr:
+            return ("S3_EXT_FADE", 1, snap_tick(atr))
+        if short_ok and dist >= 1.8 * atr:
+            return ("S3_EXT_FADE", -1, snap_tick(atr))
+    return None
+
+
+def diagnose_v14(f: dict[str, Any], min_sl_pts: float = 3.0) -> dict[str, Any]:
+    """Mirror eval_v14_signal but return a per-condition breakdown for the
+    V14 decision display. The actual signal is still decided by
+    eval_v14_signal itself (single source of truth)."""
+    atr, adx, ac = f["atr"], f["adx"], f["ac"]
+    deadzone = f["hr"] in {16, 17, 18, 19, 20}
+    g_atr = atr >= min_sl_pts
+    g_bar = f["bar_atr"] <= 1.8
+    g_adx_hi = adx <= 50.0
+    g_ac = ac <= -0.01
+    short_ok = not ((f["c"] > f["ema200"]) and (f["ema50"] > f["ema200"]))
+    box_ok = f["box16"] >= 2.5 * atr
+    dist = f["c"] - f["ema20"]
+    common = [
+        ("\u6b7b\u5340\u5916", not deadzone),
+        ("ATR \u2265 %.1f" % min_sl_pts, g_atr),
+        ("\u55ae\u6839 \u2264 1.8\u00d7ATR", g_bar),
+        ("ADX \u2264 50", g_adx_hi),
+        ("\u81ea\u76f8\u95dc \u2264 \u22120.01", g_ac),
+    ]
+    s1_long = common + [
+        ("ADX \u2264 22 (S1 \u5340)", adx <= 22.0),
+        ("\u7bb1\u9ad4 \u2265 2.5\u00d7ATR", box_ok),
+        ("\u89f8\u53ca\u7bb1\u5e95", f["l"] <= f["bl16"] + 0.10 * atr),
+        ("\u6536\u5e02\u5b88\u4f4f\u7bb1\u5e95", f["c"] >= f["bl16"] - 0.30 * atr),
+    ]
+    s1_short = common + [
+        ("ADX \u2264 22 (S1 \u5340)", adx <= 22.0),
+        ("\u7bb1\u9ad4 \u2265 2.5\u00d7ATR", box_ok),
+        ("\u4e0a\u5347\u8da8\u52e2\u672a\u7981\u7a7a", short_ok),
+        ("\u89f8\u53ca\u7bb1\u9802", f["h"] >= f["bh16"] - 0.10 * atr),
+        ("\u6536\u5e02\u5b88\u4f4f\u7bb1\u9802", f["c"] <= f["bh16"] + 0.30 * atr),
+    ]
+    s3_long = common + [
+        ("ADX > 22 (S3 \u5340)", adx > 22.0),
+        ("\u81ea\u76f8\u95dc \u2264 \u22120.02", ac <= -0.02),
+        ("\u4f4e\u65bc EMA20 1.8\u00d7ATR", dist <= -1.8 * atr),
+    ]
+    s3_short = common + [
+        ("ADX > 22 (S3 \u5340)", adx > 22.0),
+        ("\u81ea\u76f8\u95dc \u2264 \u22120.02", ac <= -0.02),
+        ("\u4e0a\u5347\u8da8\u52e2\u672a\u7981\u7a7a", short_ok),
+        ("\u9ad8\u65bc EMA20 1.8\u00d7ATR", dist >= 1.8 * atr),
+    ]
+    sig = eval_v14_signal(f, True, True, min_sl_pts)
+    if deadzone:
+        reason = "\u6b7b\u5340\u6642\u6bb5 (\u7f8e\u6771 16\u201320 \u6642)\uff0c\u5514\u958b\u5009"
+    elif sig is not None:
+        reason = "%s %s\u8a0a\u865f" % (sig[0], "\u591a\u982d" if sig[1] == 1 else "\u7a7a\u982d")
+    else:
+        cands = (s1_long + s1_short) if adx <= 22.0 else (s3_long + s3_short)
+        miss = next((lbl for lbl, ok in cands if not ok), None)
+        reason = ("\u672a\u9054\u689d\u4ef6\uff1a" + miss) if miss else "\u689d\u4ef6\u9f4a\u5099\uff0c\u7b49\u5f85 5M \u6536\u76e4\u78ba\u8a8d"
+    return {
+        "signal": ({"sub": sig[0], "side": sig[1], "r": sig[2]} if sig else None),
+        "reason": reason,
+        "s1_long": s1_long, "s1_short": s1_short,
+        "s3_long": s3_long, "s3_short": s3_short,
+        "short_ok": short_ok,
+    }
+
+
+
+def eval_v13_signal(f: dict[str, Any], bull_1d: bool, allow_s3f: bool = True) -> Optional[tuple[str, int, float, int]]:
+    if f["hr"] in {16, 17, 18, 19}:
+        return None
+    atr, adx, c, o, h, l = f["atr"], f["adx"], f["c"], f["o"], f["h"], f["l"]
+    min_sl = max(5.5, snap_tick(c * 0.0025))
+    if bull_1d and f["rsi2_prev"] <= 6.0 and adx >= 15.0 and c > o and f["cpos"] >= 0.55:
+        return ("S2_PANIC", 1, snap_tick(max(min_sl, 1.3 * atr)), 1)
+    if adx <= 22.0 and f["box16"] >= 2.5 * atr:
+        buf = 0.10 * atr
+        if l <= f["bl16"] + buf and c > o and c > f["bl16"]:
+            return ("S1_BOX", 1, snap_tick(max(min_sl, 1.2 * atr)), 2)
+        if h >= f["bh16"] - buf and c < o and c < f["bh16"] and not f["is_asia"]:
+            return ("S1_BOX", -1, snap_tick(max(min_sl, 1.2 * atr)), 2)
+    if allow_s3f and adx > 22.0:
+        if f["mdi"] > f["pdi"] and adx > f["adx_prev"] and 6.0 < f["rsi2_prev"] <= 20.0 and c > o and f["cpos"] >= 0.55:
+            return ("S3F_EXH", 1, snap_tick(max(min_sl, 1.3 * atr)), 3)
+        if adx > 25.0:
+            dist = c - f["ema20"]
+            if dist <= -1.8 * atr and f["cpos"] >= 0.55:
+                return ("S3F_EXT", 1, snap_tick(max(min_sl, 1.3 * atr)), 3)
+            if dist >= 1.8 * atr and f["cpos"] <= 0.45 and not f["is_asia"]:
+                return ("S3F_EXT", -1, snap_tick(max(min_sl, 1.3 * atr)), 3)
+    return None
+
+
+def eval_v93_signal(f: dict[str, Any]) -> Optional[tuple[str, int, float]]:
+    atr, adx, c, o, h, l = f["atr"], f["adx"], f["c"], f["o"], f["h"], f["l"]
+    if adx <= 22.0 and f["box20"] >= 2.5 * atr:
+        buf = 0.15 * atr
+        sl_dist = snap_tick(max(5.5, c * 0.0025, 1.2 * atr))
+        if l <= f["bl20"] + buf and c > o and c > f["bl20"]:
+            return ("V93_R2", 1, sl_dist)
+        if h >= f["bh20"] - buf and c < o and c < f["bh20"] and not f["is_asia"]:
+            return ("V93_R2", -1, sl_dist)
+    return None
+
+
+# ==========================================
+# 3. Unified Trade CSV Writer
+# ==========================================
+TRADE_FIELDS = [
+    "strategy", "mode", "sub", "side", "entry_time", "exit_time",
+    "lots_mes_eq", "entry_px", "exit_px", "pnl_usd", "reason", "equity_after"
+]
+
+
+def append_trade_csv(csv_path: str, row: dict[str, Any]) -> None:
+    exists = os.path.exists(csv_path)
+    with open(csv_path, "a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=TRADE_FIELDS)
+        if not exists:
+            w.writeheader()
+        w.writerow(row)
+
+
+# ==========================================
+# 4. Persistent Shadow Strategy Simulator
+# ==========================================
+class ShadowStrategy:
+    """Self-contained virtual strategy with 5M bar-by-bar management and JSON state persistence."""
+
+    def __init__(self, scfg: dict[str, Any], hub_cfg: dict[str, Any]):
+        self.id = scfg["id"]
+        self.type = scfg["type"]
+        self.scfg = scfg
+        self.init_eq = float(hub_cfg["initial_virtual_equity"])
+        self.eq = self.init_eq
+        self.day_start_eq = self.init_eq
+        self.peak = self.eq
+        self.max_dd = 0.0
+        self.entry_slip = float(hub_cfg["entry_slip_pts"])
+        self.exit_slip = float(hub_cfg["exit_slip_pts"])
+        self.max_lots = int(scfg.get("max_lots", hub_cfg["max_mes_equiv_lots"]))
+        self.pos: Optional[dict[str, Any]] = None
+        self.consec_loss = {"1": 0, "-1": 0}
+        self.cool_until = {"1": "", "-1": ""}
+        self.wins = self.losses = 0
+        self.gross_win = self.gross_loss = 0.0
+        self.last_5m_ts = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "init_eq": self.init_eq,
+            "eq": round(self.eq, 4),
+            "day_start_eq": round(self.day_start_eq, 4),
+            "peak": round(self.peak, 4),
+            "max_dd": round(self.max_dd, 6),
+            "pos": self.pos,
+            "consec_loss": self.consec_loss,
+            "cool_until": self.cool_until,
+            "wins": self.wins,
+            "losses": self.losses,
+            "gross_win": round(self.gross_win, 4),
+            "gross_loss": round(self.gross_loss, 4),
+            "last_5m_ts": self.last_5m_ts,
+        }
+
+    def load_dict(self, d: dict[str, Any]) -> None:
+        self.init_eq = float(d.get("init_eq", self.init_eq))
+        self.eq = float(d.get("eq", self.eq))
+        self.day_start_eq = float(d.get("day_start_eq", self.day_start_eq))
+        self.peak = float(d.get("peak", self.peak))
+        self.max_dd = float(d.get("max_dd", self.max_dd))
+        self.pos = d.get("pos", None)
+        self.consec_loss = dict(d.get("consec_loss", {"1": 0, "-1": 0}))
+        self.cool_until = dict(d.get("cool_until", {"1": "", "-1": ""}))
+        self.wins = int(d.get("wins", 0))
+        self.losses = int(d.get("losses", 0))
+        self.gross_win = float(d.get("gross_win", 0.0))
+        self.gross_loss = float(d.get("gross_loss", 0.0))
+        self.last_5m_ts = str(d.get("last_5m_ts", ""))
+
+    def on_5m_bar_manage(self, ts: datetime, h: float, l: float, c: float, csv_path: str) -> None:
+        self.last_5m_ts = ts.isoformat()
+        if self.pos is None:
+            return
+        p = self.pos
+        side = p["side"]
+        # Pessimistic SL check first on every 5M candle
+        if (l <= p["sl"]) if side == 1 else (h >= p["sl"]):
+            self._close(ts, p["sl"] - side * self.exit_slip, "SL", csv_path)
+            return
+        if not p["tp1_hit"] and ((h >= p["tp1"]) if side == 1 else (l <= p["tp1"])):
+            qty = min(p["rem"], max(1, p["init"] // 3))
+            pnl = (p["tp1"] - p["entry"]) * side * qty * 5.0 - calc_comm(qty)
+            self.eq += pnl; p["pnl"] += pnl; p["rem"] -= qty; p["tp1_hit"] = True
+            p["sl"] = snap_tick(p["entry"] + side * float(self.scfg["tp1_sl_off"]) * p["r"])
+        if p["rem"] > 0 and not p["tp2_hit"] and ((h >= p["tp2"]) if side == 1 else (l <= p["tp2"])):
+            qty = min(p["rem"], max(1, p["init"] // 3))
+            pnl = (p["tp2"] - p["entry"]) * side * qty * 5.0 - calc_comm(qty)
+            self.eq += pnl; p["pnl"] += pnl; p["rem"] -= qty; p["tp2_hit"] = True
+        if p["rem"] > 0 and ((h >= p["tp3"]) if side == 1 else (l <= p["tp3"])):
+            pnl = (p["tp3"] - p["entry"]) * side * p["rem"] * 5.0 - calc_comm(p["rem"])
+            self.eq += pnl; p["pnl"] += pnl; p["rem"] = 0
+            self._finalize(ts, p["tp3"], "TP3", csv_path)
+            return
+        if p["rem"] == 0:
+            self._finalize(ts, c, "TP", csv_path)
+            return
+        et_dt = datetime.fromisoformat(p["et"])
+        if (ts - et_dt).total_seconds() >= float(self.scfg["time_stop_hours"]) * 3600.0:
+            self._close(ts, c - side * self.exit_slip, "TSTOP", csv_path)
+
+    def _close(self, ts: datetime, exit_px: float, reason: str, csv_path: str) -> None:
+        p = self.pos
+        pnl = (exit_px - p["entry"]) * p["side"] * p["rem"] * 5.0 - calc_comm(p["rem"])
+        self.eq += pnl; p["pnl"] += pnl; p["rem"] = 0
+        self._finalize(ts, exit_px, reason, csv_path)
+
+    def _finalize(self, ts: datetime, exit_px: float, reason: str, csv_path: str) -> None:
+        p = self.pos
+        self.peak = max(self.peak, self.eq)
+        self.max_dd = max(self.max_dd, (self.peak - self.eq) / self.peak)
+        s_key = str(p["side"])
+        if p["pnl"] > 0:
+            self.wins += 1; self.gross_win += p["pnl"]; self.consec_loss[s_key] = 0
+        else:
+            self.losses += 1; self.gross_loss += (-p["pnl"])
+            self.consec_loss[s_key] = self.consec_loss.get(s_key, 0) + 1
+            if self.consec_loss[s_key] >= 2:
+                self.cool_until[s_key] = (ts + timedelta(hours=4)).isoformat()
+                self.consec_loss[s_key] = 0
+        append_trade_csv(csv_path, {
+            "strategy": self.id, "mode": "SHADOW", "sub": p["sub"], "side": p["side"],
+            "entry_time": p["et"], "exit_time": ts.isoformat(), "lots_mes_eq": p["init"],
+            "entry_px": p["entry"], "exit_px": round(exit_px, 2), "pnl_usd": round(p["pnl"], 2),
+            "reason": reason, "equity_after": round(self.eq, 2)
+        })
+        self.pos = None
+
+    def try_open(self, ts: datetime, market_px: float, sub: str, side: int, r_dist: float, prio: int = 1, csv_path: str = "") -> None:
+        cu = self.cool_until.get(str(side), "")
+        if cu and ts < datetime.fromisoformat(cu):
+            return
+        if self.pos is not None:
+            if self.type == "V13_1H" and prio < self.pos["prio"] and not self.pos["tp1_hit"]:
+                self._close(ts, market_px - self.pos["side"] * self.exit_slip, "PREEMPT", csv_path)
+            else:
+                return
+        dd = (self.peak - self.eq) / self.peak if self.peak > 0 else 0.0
+        thr = 0.25 if dd >= 0.12 else (0.50 if dd >= 0.08 else 1.0)
+        lots = min(self.max_lots, int((self.eq * float(self.scfg["risk_pct"]) * thr) / (r_dist * 5.0)))
+        if lots <= 0:
+            return
+        epx = snap_tick(market_px + side * self.entry_slip)
+        ec = calc_comm(lots); self.eq -= ec
+        tps = self.scfg["tp_r"]
+        self.pos = {
+            "sub": sub, "side": side, "prio": prio, "et": ts.isoformat(), "entry": epx,
+            "init": lots, "rem": lots, "r": r_dist, "pnl": -ec,
+            "sl": snap_tick(epx - side * r_dist),
+            "tp1": snap_tick(epx + side * tps[0] * r_dist),
+            "tp2": snap_tick(epx + side * tps[1] * r_dist),
+            "tp3": snap_tick(epx + side * tps[2] * r_dist),
+            "tp1_hit": False, "tp2_hit": False,
+        }
+
+    def snapshot(self) -> dict[str, Any]:
+        tot = self.wins + self.losses
+        pf = round(self.gross_win / self.gross_loss, 2) if self.gross_loss > 0 else (99.0 if self.gross_win > 0 else 0.0)
+        return {
+            "strategy": self.id, "mode": "SHADOW", "equity": round(self.eq, 2),
+            "total_ret_pct": round((self.eq / self.init_eq - 1.0) * 100, 2),
+            "daily_pnl": round(self.eq - self.day_start_eq, 2),
+            "mdd_pct": round(self.max_dd * 100, 2), "trades": tot,
+            "wr_pct": round(self.wins / tot * 100, 2) if tot > 0 else 0.0,
+            "pf": pf, "open_pos": "FLAT" if self.pos is None else f"{self.pos['sub']}({self.pos['side']})",
+            "last_5m_ts": self.last_5m_ts,
+        }
+
+
+# ==========================================
+# 5. Unified Single-Process Live + Shadow Hub v3
+# ==========================================
+class V14LiveShadowHub:
+    def __init__(self, cfg: dict[str, Any]):
+        self.cfg = cfg
+        self.tz = ZoneInfo(cfg["ibkr"]["timezone"])
+        self.logger = self._setup_logger(cfg["log_file"])
+        self.ib = IB()
+        self.mes_c: Optional[Contract] = None
+        self.es_c: Optional[Contract] = None
+
+        self.ind_5m = OnlineBarIndicators(box_lb=16, atr_len=14, adx_len=14, ac_win=250)
+        self.ind_1h = OnlineBarIndicators(box_lb=16, box_lb_alt=20, atr_len=14, adx_len=14, ac_win=250)
+        self.bull_1d_ema50 = True
+
+        # Live V14.0_O persistent state
+        self.state_path = Path(cfg["live_v14_0_o"]["state_file"])
+        self.state: dict[str, Any] = {
+            "init_equity": 0.0, "peak_equity": 0.0, "max_dd": 0.0,
+            "session_date": "", "session_start_equity": 0.0, "halted_session": "",
+            "last_export_date": "", "pos": None,
+            "consec_loss": {"1": 0, "-1": 0}, "cool_until": {"1": "", "-1": ""},
+            "wins": 0, "losses": 0, "gross_win": 0.0, "gross_loss": 0.0
+        }
+        if self.state_path.exists():
+            self.state.update(json.loads(self.state_path.read_text(encoding="utf-8")))
+
+        # Live fill tracking: real execution prices for accurate records.
+        # orderId -> "ENTRY"/"EXIT", fills for the current/just-closed
+        # trade, and the model numbers of the last close (for amendment).
+        # Persisted to v14_live_fills.json so a restart mid-trade does
+        # not lose the fills already received.
+        self._fills_path = self.state_path.parent / "v14_live_fills.json"
+        self._live_order_roles: dict[int, str] = {}
+        self._live_fills: list[dict[str, Any]] = []
+        self._last_closed: Optional[dict[str, Any]] = None
+        self._load_live_fills()
+
+        # Shadow engines + persistent shadow_state.json restore
+        self.shadow_state_path = Path(cfg["shadow_hub"].get("shadow_state_file", "shadow_state.json"))
+        self.shadows = [ShadowStrategy(s, cfg["shadow_hub"]) for s in cfg["shadow_hub"]["strategies"] if s.get("enabled", True)]
+        self._load_shadow_state()
+
+        self.b5: Optional[dict[str, Any]] = None
+        self.b1h: Optional[dict[str, Any]] = None
+
+    def _setup_logger(self, path: str) -> logging.Logger:
+        lg = logging.getLogger("V14HubV3")
+        lg.setLevel(logging.INFO)
+        if not lg.handlers:
+            fmt = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s")
+            for h in (logging.StreamHandler(sys.stdout), logging.FileHandler(path, encoding="utf-8")):
+                h.setFormatter(fmt); lg.addHandler(h)
+        return lg
+
+    def _save_state(self) -> None:
+        atomic_write_json(self.state_path, self.state)
+
+    def _load_shadow_state(self) -> None:
+        if not self.shadow_state_path.exists():
+            return
+        try:
+            saved = json.loads(self.shadow_state_path.read_text(encoding="utf-8"))
+            for sh in self.shadows:
+                if sh.id in saved:
+                    sh.load_dict(saved[sh.id])
+            self.logger.info("Restored persistent shadow state from %s (%d engines).", self.shadow_state_path, len(saved))
+        except Exception as e:
+            self.logger.error("Failed to load shadow_state.json: %s", e)
+
+    def _save_shadow_state_and_leaderboard(self) -> None:
+        payload = {sh.id: sh.to_dict() for sh in self.shadows}
+        atomic_write_json(self.shadow_state_path, payload)
+        lb = [self._live_snapshot()] + [sh.snapshot() for sh in self.shadows]
+        atomic_write_json(Path(self.cfg["shadow_hub"]["leaderboard_json"]), lb)
+
+    def _resolve_front(self, sym: str) -> Contract:
+        ic = self.cfg["ibkr"]
+        cds = self.ib.reqContractDetails(Future(symbol=sym, exchange=ic["exchange"], currency=ic["currency"]))
+        cut = (datetime.now(self.tz) + timedelta(days=ic["roll_days_before_expiry"])).strftime("%Y%m%d")
+        valid = sorted([cd.contract for cd in cds if cd.contract.lastTradeDateOrContractMonth >= cut], key=lambda x: x.lastTradeDateOrContractMonth)
+        self.ib.qualifyContracts(valid[0])
+        return valid[0]
+
+    def _warmup_indicators(self) -> None:
+        d_bars = self.ib.reqHistoricalData(self.es_c, "", "90 D", "1 day", "TRADES", False, 2)
+        ema50 = None
+        for b in d_bars[:-1]:
+            ema50 = b.close if ema50 is None else (ema50 * (49 / 51) + b.close * (2 / 51))
+        if d_bars and ema50:
+            self.bull_1d_ema50 = d_bars[-1].close > ema50
+        for b in self.ib.reqHistoricalData(self.es_c, "", "20 D", "1 hour", "TRADES", False, 2)[:-1]:
+            ts = b.date.astimezone(self.tz) if hasattr(b.date, "astimezone") else datetime.now(self.tz)
+            self.ind_1h.update(ts, b.open, b.high, b.low, b.close)
+        for b in self.ib.reqHistoricalData(self.es_c, "", "3 D", "5 mins", "TRADES", False, 2)[:-1]:
+            ts = b.date.astimezone(self.tz) if hasattr(b.date, "astimezone") else datetime.now(self.tz)
+            self.ind_5m.update(ts, b.open, b.high, b.low, b.close)
+        self.logger.info("Warmup complete (5M=%d, 1H=%d, Bull1D=%s).", self.ind_5m.n, self.ind_1h.n, self.bull_1d_ema50)
+
+    def _get_equity(self) -> float:
+        # NOTE: ib_insync sync calls (accountSummary, qualifyContracts, ...) use
+        # loop.run_until_complete() and raise "event loop is already running" when
+        # called from inside a real-time-bar callback. Equity is therefore read
+        # from the streaming account-summary cache populated by reqAccountSummary()
+        # in start(). The paper account is HKD-based: NetLiquidation arrives in HKD
+        # and is converted with the $LEDGER-ExchangeRate USD rate (same pattern as
+        # the V13 engine).
+        acct = self.cfg["ibkr"]["account_id"]
+        nl = None
+        nl_ccy = ""
+        fx = None
+        for v in self.ib.accountValues():
+            if acct and v.account != acct:
+                continue
+            if v.tag == "NetLiquidation":
+                nl = float(v.value)
+                nl_ccy = v.currency
+            elif v.tag in ("$LEDGER-ExchangeRate", "ExchangeRate") and v.currency == "USD":
+                fx = float(v.value)
+        if nl is None:
+            return self.state["peak_equity"] or 30000.0
+        if nl_ccy == "USD":
+            return nl
+        if fx:
+            return nl / fx
+        return nl / 7.8341
+
+    def _load_live_fills(self) -> None:
+        if not self._fills_path.exists():
+            return
+        try:
+            data = json.loads(self._fills_path.read_text(encoding="utf-8"))
+            self._live_order_roles = {int(k): v for k, v in data.get("order_roles", {}).items()}
+            self._live_fills = data.get("fills", [])
+            self._last_closed = data.get("last_closed")
+            if self._live_fills or self._last_closed:
+                self.logger.info("Restored %d live fills (%s pending amend).",
+                                 len(self._live_fills), "1" if self._last_closed else "0")
+        except Exception as e:
+            self.logger.error("Failed to load live fills: %s", e)
+
+    def _save_live_fills(self) -> None:
+        try:
+            atomic_write_json(self._fills_path, {
+                "order_roles": {str(k): v for k, v in self._live_order_roles.items()},
+                "fills": self._live_fills, "last_closed": self._last_closed,
+            })
+        except Exception as e:
+            self.logger.error("Failed to save live fills: %s", e)
+
+    def _place_live_order(self, contract: Any, order: Any, role: str) -> Any:
+        """Place a live order and remember its role for fill tracking."""
+        trade = self.ib.placeOrder(contract, order)
+        try:
+            self._live_order_roles[int(trade.order.orderId)] = role
+        except Exception:
+            pass
+        self._save_live_fills()
+        return trade
+
+    def _on_exec_details(self, trade: Any, fill: Any) -> None:
+        """Record every real fill for live orders (ib_insync execDetailsEvent).
+        Fills are the source of truth for the trade record: entry/exit VWAP
+        and PnL are recomputed from them when a trade closes."""
+        try:
+            oid = int(trade.order.orderId)
+        except Exception:
+            return
+        role = self._live_order_roles.get(oid)
+        if role is None:
+            return  # not one of the hub's tracked live orders
+        ex = fill.execution
+        comm = 0.0
+        try:
+            if fill.commissionReport is not None:
+                comm = float(fill.commissionReport.commission)
+        except Exception:
+            pass
+        sym = ""
+        try:
+            sym = trade.contract.symbol
+        except Exception:
+            pass
+        mult = 10 if sym == "ES" else 1  # MES-equivalent qty
+        t = ex.time
+        tstr = t.isoformat() if hasattr(t, "isoformat") else str(t)
+        pos = self.state.get("pos")
+        trade_et = pos["et"] if pos else (self._last_closed or {}).get("et", "")
+        rec = {
+            "execId": str(ex.execId), "orderId": oid, "role": role,
+            "symbol": sym, "side": ex.side, "qty": int(ex.shares),
+            "qty_mes_eq": int(ex.shares) * mult, "price": float(ex.price),
+            "time": tstr, "commission": comm, "trade_et": trade_et,
+        }
+        if any(f["execId"] == rec["execId"] for f in self._live_fills):
+            return  # duplicate delivery guard
+        self._live_fills.append(rec)
+        self._save_live_fills()
+        self.logger.info("LIVE fill: %s %s %d @ %.2f (%s, order %d)",
+                         rec["side"], sym, rec["qty"], rec["price"], role, oid)
+        self._maybe_amend_last_close()
+
+    def _amend_trade_csv_row(self, et: str, entry_vwap: float, exit_vwap: float,
+                             real_pnl: float, fills: list) -> bool:
+        """Rewrite one live CSV row with real fill prices/PnL. Same schema."""
+        path = self.cfg["live_v14_0_o"]["trade_log_csv"]
+        if not os.path.exists(path):
+            return False
+        rows = list(csv.DictReader(open(path, encoding="utf-8")))
+        last_exit = ""
+        for f in fills:
+            if f["role"] == "EXIT" and f["time"] > last_exit:
+                last_exit = f["time"]
+        found = False
+        for r in rows:
+            if r.get("entry_time") == et and r.get("strategy") == "V14.0_O":
+                r["entry_px"] = f"{entry_vwap:.2f}"
+                r["exit_px"] = f"{exit_vwap:.2f}"
+                r["pnl_usd"] = f"{real_pnl:.2f}"
+                if last_exit:
+                    r["exit_time"] = last_exit
+                found = True
+                break
+        if not found:
+            return False
+        tmp = path + ".tmp"
+        with open(tmp, "w", newline="", encoding="utf-8") as fh:
+            w = csv.DictWriter(fh, fieldnames=TRADE_FIELDS)
+            w.writeheader()
+            w.writerows(rows)
+        os.replace(tmp, path)
+        return True
+
+    def _maybe_amend_last_close(self) -> None:
+        """If the last closed trade's fills are complete, rewrite its CSV row
+        with real fill prices/PnL and fix the state win/loss counters."""
+        lc = self._last_closed
+        if not lc or self.state.get("pos") is not None:
+            return  # nothing to amend, or the trade is still open
+        et = lc["et"]
+        fills = [f for f in self._live_fills if f.get("trade_et") == et]
+        init_qty = int(lc["init_mes_eq"])
+        ent = [f for f in fills if f["role"] == "ENTRY"]
+        ext = [f for f in fills if f["role"] == "EXIT"]
+        ent_qty = sum(f["qty_mes_eq"] for f in ent)
+        ext_qty = sum(f["qty_mes_eq"] for f in ext)
+        if ent_qty < init_qty or ext_qty < init_qty:
+            return  # fills still arriving; wait
+        entry_vwap = sum(f["qty_mes_eq"] * f["price"] for f in ent) / ent_qty
+        exit_vwap = sum(f["qty_mes_eq"] * f["price"] for f in ext) / ext_qty
+        comm = sum(f["commission"] for f in fills)
+        pnl = 0.0
+        for f in fills:
+            sign = 1 if f["side"] == "BOT" else -1
+            pnl += -sign * f["qty_mes_eq"] * f["price"] * 5.0
+        real_pnl = round(pnl - comm, 2)
+        if not self._amend_trade_csv_row(et, entry_vwap, exit_vwap, real_pnl, fills):
+            self.logger.warning("LIVE amend: CSV row not found for %s", et)
+            return
+        model_pnl = float(lc["model_pnl"])
+        if model_pnl > 0:
+            self.state["wins"] -= 1; self.state["gross_win"] -= model_pnl
+        else:
+            self.state["losses"] -= 1; self.state["gross_loss"] -= (-model_pnl)
+        if real_pnl > 0:
+            self.state["wins"] += 1; self.state["gross_win"] += real_pnl
+        else:
+            self.state["losses"] += 1; self.state["gross_loss"] += (-real_pnl)
+        self._save_state()
+        self.logger.info("LIVE amend %s: entry %.2f exit %.2f pnl %.2f (model %.2f, comm %.2f)",
+                         et, entry_vwap, exit_vwap, real_pnl, model_pnl, comm)
+        self._last_closed = None
+        self._live_fills = [f for f in self._live_fills if f.get("trade_et") != et]
+        self._save_live_fills()
+
+    def _record_live_close(self, ts: datetime, exit_px: float, reason: str) -> None:
+        pos = self.state["pos"]
+        if not pos:
+            return
+        eq = self._get_equity()
+        if self.state["init_equity"] <= 0:
+            self.state["init_equity"] = eq
+        self.state["peak_equity"] = max(self.state["peak_equity"], eq)
+        dd = (self.state["peak_equity"] - eq) / self.state["peak_equity"] if self.state["peak_equity"] > 0 else 0.0
+        self.state["max_dd"] = max(self.state["max_dd"], dd)
+
+        est_pnl = round(pos.get("realized_pnl", 0.0) + (exit_px - pos["entry"]) * pos["side"] * (pos["rem_es"] * 10 + pos["rem_mes"]) * 5.0, 2)
+        if est_pnl > 0:
+            self.state["wins"] += 1; self.state["gross_win"] += est_pnl
+        else:
+            self.state["losses"] += 1; self.state["gross_loss"] += (-est_pnl)
+
+        append_trade_csv(self.cfg["live_v14_0_o"]["trade_log_csv"], {
+            "strategy": "V14.0_O", "mode": "LIVE", "sub": pos["sub"], "side": pos["side"],
+            "entry_time": pos["et"], "exit_time": ts.isoformat(),
+            "lots_mes_eq": pos["init_es"] * 10 + pos["init_mes"],
+            "entry_px": pos["entry"], "exit_px": round(exit_px, 2),
+            "pnl_usd": est_pnl, "reason": reason, "equity_after": round(eq, 2)
+        })
+        self.state["pos"] = None
+        self._save_state()
+        # Stash the model close for amendment once the real fills land.
+        # (SL closes: fills already arrived, so the amend runs at once;
+        #  Hub-initiated closes: exit fills arrive seconds after the
+        #  orders are placed, the amend lands in _on_exec_details.)
+        self._last_closed = {
+            "et": pos["et"], "sub": pos["sub"], "side": pos["side"],
+            "init_mes_eq": pos["init_es"] * 10 + pos["init_mes"],
+            "model_pnl": est_pnl, "model_entry": pos["entry"],
+            "model_exit": round(exit_px, 2), "reason": reason,
+            "exit_time": ts.isoformat(),
+        }
+        self._save_live_fills()
+        self._maybe_amend_last_close()
+
+    def _write_telemetry(self, ts: datetime, f5: Optional[dict[str, Any]], price: float) -> None:
+        """Display-only V14 decision telemetry (5M features, S1/S3 diagnosis,
+        gates, live position). Written every 5M bar + every 1H bar."""
+        lc = self.cfg["live_v14_0_o"]
+        eq = self._get_equity()
+        sess = (ts + timedelta(days=1) if ts.hour >= 18 else ts).strftime("%Y-%m-%d")
+        halted = self.state.get("halted_session") == sess
+        peak = max(self.state.get("peak_equity", 0.0), eq)
+        dd = (peak - eq) / peak if peak > 0 else 0.0
+        thr = lc["dd_mult_2"] if dd >= lc["dd_throttle_2"] else (lc["dd_mult_1"] if dd >= lc["dd_throttle_1"] else 1.0)
+
+        def _cool(side: int) -> Optional[str]:
+            cu = self.state.get("cool_until", {}).get(str(side), "")
+            if cu:
+                try:
+                    if ts < datetime.fromisoformat(cu):
+                        return cu
+                except ValueError:
+                    pass
+            return None
+
+        pos = self.state.get("pos")
+        live_pos = None
+        if pos:
+            et = datetime.fromisoformat(pos["et"])
+            remain_min = max(0, int(lc["time_stop_hours"] * 60 - (ts - et).total_seconds() // 60))
+            q = pos["rem_es"] * 10 + pos["rem_mes"]
+            live_pos = {
+                "sub": pos["sub"], "side": pos["side"], "entry": pos["entry"],
+                "qty_es": pos["rem_es"], "qty_mes": pos["rem_mes"],
+                "sl": pos["sl"], "tp1": pos["tp1"], "tp2": pos["tp2"], "tp3": pos["tp3"],
+                "tp1_hit": pos["tp1_hit"], "tp2_hit": pos["tp2_hit"],
+                "entry_time": pos["et"], "time_stop_in_min": remain_min,
+                "unreal_usd": round(pos.get("realized_pnl", 0.0) + (price - pos["entry"]) * pos["side"] * q * 5.0, 2),
+            }
+        f5sub = None
+        if f5:
+            f5sub = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in f5.items()
+                     if k in ("atr", "adx", "adx_prev", "rsi2_prev", "ema20", "ema50", "ema200",
+                              "bh16", "bl16", "box16", "bar_atr", "cpos", "ac", "hr")}
+        tele = {
+            "updated_at_et": ts.isoformat(),
+            "price": round(price, 2),
+            "bar_5m": f5["ts"].isoformat() if f5 else None,
+            "f5": f5sub,
+            "diag": diagnose_v14(f5, lc["min_sl_pts"]) if f5 else None,
+            "gates": {
+                "deadzone": (f5["hr"] in {16, 17, 18, 19, 20}) if f5 else None,
+                "breaker_halted": halted,
+                "dd_pct": round(dd * 100, 2),
+                "throttle": thr,
+                "cool_long_until": _cool(1),
+                "cool_short_until": _cool(-1),
+                "consec_loss": self.state.get("consec_loss", {}),
+            },
+            "live": {"pos": live_pos, "equity": round(eq, 2)},
+        }
+        out = Path(str(Path(self.cfg["shadow_hub"]["leaderboard_json"]).with_name("v14_telemetry.json")))
+        atomic_write_json(out, tele)
+
+    def _write_v14_trades(self, price: float) -> None:
+        """Display-only latest 10 V14 pairs (live + shadows): closed pairs from
+        the trade CSVs plus currently open positions as OPEN rows."""
+        rows: list[dict[str, Any]] = []
+        for src in (self.cfg["live_v14_0_o"]["trade_log_csv"], self.cfg["shadow_hub"]["shadow_trades_csv"]):
+            if os.path.exists(src):
+                with open(src, newline="", encoding="utf-8") as fh:
+                    for r in csv.DictReader(fh):
+                        rows.append({
+                            "strategy": r["strategy"], "mode": r["mode"], "sub": r["sub"],
+                            "side": int(r["side"]), "open_time": r["entry_time"], "close_time": r["exit_time"],
+                            "qty_mes_eq": int(float(r["lots_mes_eq"])),
+                            "entry_px": float(r["entry_px"]), "exit_px": float(r["exit_px"]),
+                            "pnl_usd": round(float(r["pnl_usd"]), 2), "reason": r["reason"],
+                            "status": "CLOSED",
+                        })
+        p = self.state.get("pos")
+        if p:
+            q = p["rem_es"] * 10 + p["rem_mes"]
+            rows.append({
+                "strategy": "V14.0_O", "mode": "LIVE", "sub": p["sub"], "side": p["side"],
+                "open_time": p["et"], "close_time": None,
+                "qty_mes_eq": q, "entry_px": p["entry"], "exit_px": None,
+                "pnl_usd": round(p.get("realized_pnl", 0.0) + (price - p["entry"]) * p["side"] * q * 5.0, 2),
+                "reason": "OPEN", "status": "OPEN",
+            })
+        for sh in self.shadows:
+            sp = sh.pos
+            if sp is not None:
+                rows.append({
+                    "strategy": sh.id, "mode": "SHADOW", "sub": sp["sub"], "side": sp["side"],
+                    "open_time": sp["et"] if isinstance(sp["et"], str) else sp["et"].isoformat(), "close_time": None,
+                    "qty_mes_eq": sp["rem"], "entry_px": sp["entry"], "exit_px": None,
+                    "pnl_usd": round(sp.get("pnl", 0.0) + (price - sp["entry"]) * sp["side"] * sp["rem"] * 5.0, 2),
+                    "reason": "OPEN", "status": "OPEN",
+                })
+        rows.sort(key=lambda r: r["close_time"] or r["open_time"], reverse=True)
+        out = Path(str(Path(self.cfg["shadow_hub"]["leaderboard_json"]).with_name("v14_trades.json")))
+        atomic_write_json(out, rows[:10])
+
+    def _live_snapshot(self) -> dict[str, Any]:
+        eq = self._get_equity() if self.ib.isConnected() else (self.state["peak_equity"] or 30000.0)
+        init_eq = self.state["init_equity"] or eq
+        st_eq = self.state["session_start_equity"] or eq
+        tot = self.state["wins"] + self.state["losses"]
+        pf = round(self.state["gross_win"] / self.state["gross_loss"], 2) if self.state["gross_loss"] > 0 else (99.0 if self.state["gross_win"] > 0 else 0.0)
+        p = self.state["pos"]
+        return {
+            "strategy": "V14.0_O", "mode": "LIVE", "equity": round(eq, 2),
+            "total_ret_pct": round((eq / init_eq - 1.0) * 100, 2) if init_eq > 0 else 0.0,
+            "daily_pnl": round(eq - st_eq, 2),
+            "mdd_pct": round(self.state["max_dd"] * 100, 2), "trades": tot,
+            "wr_pct": round(self.state["wins"] / tot * 100, 2) if tot > 0 else 0.0,
+            "pf": pf, "open_pos": "FLAT" if p is None else f"{p['sub']}({p['side']})"
+        }
+
+    def _daily_export_loop(self) -> None:
+        """Timer-based daily export (ET 17:00+). Wakes every 60s; once the ET
+        hour reaches 17 on a weekday for a day that has not been exported
+        yet, run the export. Weekdays only: futures do not trade on
+        Saturday, and Sunday 17:00 ET is before the Sunday 18:00 open, so
+        there is nothing to export on weekends (Sunday evening trades belong
+        to Monday's session and are included in Monday's export). The
+        last_export_date guard inside export_daily_report_to_drive keeps it
+        to once per day. Runs in a daemon thread so it never blocks the
+        real-time bar loop; the export itself only reads the account cache
+        and writes files (atomic writes)."""
+        while True:
+            try:
+                time.sleep(60)
+                now_et = datetime.now(self.tz)
+                if (now_et.weekday() < 5 and now_et.hour >= 17
+                        and self.state.get("last_export_date") != now_et.strftime("%Y-%m-%d")):
+                    self.export_daily_report_to_drive(now_et)
+            except Exception as e:
+                self.logger.error("Daily export timer error: %s", e)
+
+    def export_daily_report_to_drive(self, now_et: datetime) -> None:
+        dc = self.cfg.get("daily_drive_export", {})
+        if not dc.get("enabled", False):
+            return
+        day_str = now_et.strftime("%Y-%m-%d")
+        if self.state.get("last_export_date") == day_str:
+            return
+
+        out_dir = Path(dc["local_reports_dir"]) / day_str
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        rows = [self._live_snapshot()] + [sh.snapshot() for sh in self.shadows]
+        sum_csv = out_dir / f"V14_6策略每日對照總表_{day_str}.csv"
+        fields = ["strategy", "mode", "equity", "total_ret_pct", "daily_pnl", "mdd_pct", "trades", "wr_pct", "pf", "open_pos"]
+        with open(sum_csv, "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
+            w.writeheader(); w.writerows(rows)
+
+        det_csv = out_dir / f"V14_6策略交易明細_{day_str}.csv"
+        with open(det_csv, "w", newline="", encoding="utf-8-sig") as out_f:
+            w = csv.writer(out_f)
+            w.writerow(TRADE_FIELDS)
+            for src in (self.cfg["live_v14_0_o"]["trade_log_csv"], self.cfg["shadow_hub"]["shadow_trades_csv"]):
+                if os.path.exists(src):
+                    with open(src, "r", encoding="utf-8") as in_f:
+                        r = csv.reader(in_f)
+                        next(r, None)
+                        for line in r:
+                            w.writerow(line)
+
+        md_path = out_dir / f"V14_每日簡報_{day_str}.md"
+        lines = [
+            f"# V14 六策略每日實盤與影子對照簡報 ({day_str})",
+            "",
+            "| 策略 | 模式 | 淨值 (USD) | 累計回報 | 當日損益 | MDD | 交易數 | 勝率 | PF | 當前持倉 |",
+            "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        ]
+        for r in rows:
+            lines.append(f"| **{r['strategy']}** | {r['mode']} | ${r['equity']:,.2f} | {r['total_ret_pct']:+.2f}% | ${r['daily_pnl']:+,.2f} | {r['mdd_pct']:.2f}% | {r['trades']} | {r['wr_pct']:.1f}% | {r['pf']:.2f} | {r['open_pos']} |")
+        md_path.write_text("\n".join(lines), encoding="utf-8")
+
+        for sh in self.shadows:
+            sh.day_start_eq = sh.eq
+        self.state["last_export_date"] = day_str
+        self._save_state()
+        self._save_shadow_state_and_leaderboard()
+
+        if dc.get("rclone_enabled", False):
+            target = f"{dc['rclone_remote_dir']}/{day_str}"
+            try:
+                subprocess.Popen(["rclone", "copy", str(out_dir), target, "--quiet"])
+                self.logger.info("Triggered background rclone sync -> %s", target)
+            except Exception as e:
+                self.logger.error("rclone sync trigger failed: %s", e)
+
+    # --- Live V14.0_O Execution ---
+    def _check_daily_breaker(self, eq: float, now_et: datetime) -> bool:
+        sess = (now_et + timedelta(days=1) if now_et.hour >= 18 else now_et).strftime("%Y-%m-%d")
+        if self.state["init_equity"] <= 0:
+            self.state["init_equity"] = eq
+        if self.state["session_date"] != sess:
+            self.state["session_date"] = sess; self.state["session_start_equity"] = eq; self.state["halted_session"] = ""
+        if eq > self.state["peak_equity"]:
+            self.state["peak_equity"] = eq
+        self._save_state()
+        if self.state["halted_session"] == sess:
+            return True
+        st_eq = self.state["session_start_equity"]
+        if st_eq > 0 and (st_eq - eq) / st_eq >= self.cfg["live_v14_0_o"]["daily_loss_breaker_pct"]:
+            self.logger.error("DAILY 2%% LOSS BREAKER HIT! Flattening V14.0_O.")
+            self._live_flatten(now_et, 0.0, "DAILY_BREAKER")
+            self.state["halted_session"] = sess; self._save_state()
+            return True
+        return False
+
+    def _live_flatten(self, ts: datetime, ref_px: float, reason: str) -> None:
+        for t in self.ib.openTrades():
+            if t.contract.symbol in {"ES", "MES"}:
+                self.ib.cancelOrder(t.order)
+        for p in self.ib.positions():
+            if p.contract.symbol in {"ES", "MES"} and p.position != 0:
+                # NOTE: contracts from positions() are already qualified; do NOT call
+                # qualifyContracts() here (blocking call, throws inside callbacks).
+                act = "SELL" if p.position > 0 else "BUY"
+                self._place_live_order(p.contract, MarketOrder(act, abs(int(p.position)), outsideRth=True, tif="DAY"), "EXIT")
+        self._record_live_close(ts, ref_px or (self.state["pos"]["entry"] if self.state["pos"] else 0.0), reason)
+
+    def _live_place_stop(self, side: int, es_q: int, mes_q: int, sl_px: float) -> None:
+        act = "SELL" if side == 1 else "BUY"
+        sl = snap_tick(sl_px)
+        if es_q > 0:
+            self._place_live_order(self.es_c, StopOrder(act, es_q, sl, outsideRth=True, tif="DAY"), "EXIT")
+        if mes_q > 0:
+            self._place_live_order(self.mes_c, StopOrder(act, mes_q, sl, outsideRth=True, tif="DAY"), "EXIT")
+
+    def _live_manage_bar(self, ts: datetime, h: float, l: float, c: float) -> None:
+        pos = self.state["pos"]
+        if not pos:
+            return
+        live_qty = sum(abs(int(p.position)) for p in self.ib.positions() if p.contract.symbol in {"ES", "MES"})
+        if live_qty == 0:
+            for t in self.ib.openTrades():
+                if t.contract.symbol in {"ES", "MES"}:
+                    self.ib.cancelOrder(t.order)
+            s_key = str(pos["side"])
+            if not pos["tp1_hit"]:
+                self.state["consec_loss"][s_key] = self.state["consec_loss"].get(s_key, 0) + 1
+                if self.state["consec_loss"][s_key] >= self.cfg["live_v14_0_o"]["consec_loss_cooldown_count"]:
+                    self.state["cool_until"][s_key] = (ts + timedelta(hours=self.cfg["live_v14_0_o"]["consec_loss_cooldown_hours"])).isoformat()
+                    self.state["consec_loss"][s_key] = 0
+            self._record_live_close(ts, pos["sl"], "SL")
+            return
+
+        side = pos["side"]
+        init_eqv = pos["init_es"] * 10 + pos["init_mes"]
+
+        def close_part(eqv_qty: int, px_ref: float, tag: str) -> None:
+            for t in self.ib.openTrades():
+                if t.contract.symbol in {"ES", "MES"}:
+                    self.ib.cancelOrder(t.order)
+            act = "SELL" if side == 1 else "BUY"
+            es_c = min(pos["rem_es"], eqv_qty // 10)
+            mes_c = min(pos["rem_mes"], eqv_qty - es_c * 10)
+            if es_c == 0 and mes_c == 0 and pos["rem_es"] > 0:
+                es_c = 1
+            closed_eqv = es_c * 10 + mes_c
+            if es_c > 0:
+                self._place_live_order(self.es_c, MarketOrder(act, es_c, outsideRth=True, tif="DAY"), "EXIT"); pos["rem_es"] -= es_c
+            if mes_c > 0:
+                self._place_live_order(self.mes_c, MarketOrder(act, mes_c, outsideRth=True, tif="DAY"), "EXIT"); pos["rem_mes"] -= mes_c
+            pos["realized_pnl"] = pos.get("realized_pnl", 0.0) + (px_ref - pos["entry"]) * side * closed_eqv * 5.0 - calc_comm(closed_eqv)
+            self.logger.info("V14.0_O %s partial close: ES=%d MES=%d", tag, es_c, mes_c)
+
+        if not pos["tp1_hit"] and ((h >= pos["tp1"]) if side == 1 else (l <= pos["tp1"])):
+            close_part(max(1, init_eqv // 3), pos["tp1"], "TP1")
+            pos["tp1_hit"] = True
+            pos["sl"] = snap_tick(pos["entry"] + side * self.cfg["live_v14_0_o"]["tp1_sl_r_offset"] * pos["r"])
+            if pos["rem_es"] + pos["rem_mes"] > 0:
+                self._live_place_stop(side, pos["rem_es"], pos["rem_mes"], pos["sl"])
+            self._save_state()
+        if pos["rem_es"] + pos["rem_mes"] > 0 and not pos["tp2_hit"] and ((h >= pos["tp2"]) if side == 1 else (l <= pos["tp2"])):
+            close_part(max(1, init_eqv // 3), pos["tp2"], "TP2")
+            pos["tp2_hit"] = True
+            if pos["rem_es"] + pos["rem_mes"] > 0:
+                self._live_place_stop(side, pos["rem_es"], pos["rem_mes"], pos["sl"])
+            self._save_state()
+        if pos["rem_es"] + pos["rem_mes"] > 0 and ((h >= pos["tp3"]) if side == 1 else (l <= pos["tp3"])):
+            self._live_flatten(ts, pos["tp3"], "TP3_COMPLETE")
+            self.state["consec_loss"][str(side)] = 0; self._save_state()
+            return
+        if (ts - datetime.fromisoformat(pos["et"])).total_seconds() >= self.cfg["live_v14_0_o"]["time_stop_hours"] * 3600.0:
+            self._live_flatten(ts, c, "TIME_STOP_6H")
+
+    def _live_try_open(self, ts: datetime, mkt_px: float, sub: str, side: int, r_dist: float) -> None:
+        lc = self.cfg["live_v14_0_o"]
+        if not lc["enabled"] or self.state["pos"] is not None:
+            return
+        cu = self.state["cool_until"].get(str(side), "")
+        if cu and ts < datetime.fromisoformat(cu):
+            return
+        eq = self._get_equity()
+        if self._check_daily_breaker(eq, ts):
+            return
+        peak = max(self.state["peak_equity"], eq)
+        dd = (peak - eq) / peak if peak > 0 else 0.0
+        thr = lc["dd_mult_2"] if dd >= lc["dd_throttle_2"] else (lc["dd_mult_1"] if dd >= lc["dd_throttle_1"] else 1.0)
+        tot_mes = min(lc["max_mes_equiv_lots"], int((eq * lc["risk_pct"] * thr) / (r_dist * 5.0)))
+        if tot_mes <= 0:
+            return
+        es_q = tot_mes // 10 if lc["auto_route_10mes_to_1es"] else 0
+        mes_q = tot_mes % 10 if lc["auto_route_10mes_to_1es"] else tot_mes
+        act = "BUY" if side == 1 else "SELL"
+        if es_q > 0:
+            self._place_live_order(self.es_c, MarketOrder(act, es_q, outsideRth=True, tif="DAY"), "ENTRY")
+        if mes_q > 0:
+            self._place_live_order(self.mes_c, MarketOrder(act, mes_q, outsideRth=True, tif="DAY"), "ENTRY")
+        sl_px = snap_tick(mkt_px - side * r_dist)
+        self._live_place_stop(side, es_q, mes_q, sl_px)
+        tps = lc["tp_r_levels"]
+        # Fresh trade: drop fills from older trades, but keep any fills
+        # still awaiting amendment for the just-closed trade.
+        keep_et = {ts.isoformat()}
+        if self._last_closed:
+            keep_et.add(self._last_closed["et"])
+        self._live_fills = [f for f in self._live_fills if f.get("trade_et") in keep_et]
+        self._save_live_fills()
+        self.state["pos"] = {
+            "sub": sub, "side": side, "et": ts.isoformat(), "entry": mkt_px,
+            "init_es": es_q, "init_mes": mes_q, "rem_es": es_q, "rem_mes": mes_q,
+            "r": r_dist, "sl": sl_px, "realized_pnl": -calc_comm(tot_mes),
+            "tp1": snap_tick(mkt_px + side * tps[0] * r_dist),
+            "tp2": snap_tick(mkt_px + side * tps[1] * r_dist),
+            "tp3": snap_tick(mkt_px + side * tps[2] * r_dist),
+            "tp1_hit": False, "tp2_hit": False
+        }
+        self._save_state()
+        self.logger.info("LIVE V14.0_O OPEN %s %s | ES=%d MES=%d @ ~%.2f SL=%.2f", sub, act, es_q, mes_q, mkt_px, sl_px)
+
+    def _on_closed_5m_bar(self, ts: datetime, o: float, h: float, l: float, c: float) -> None:
+        # NOTE: the daily export is driven by the timer thread started in
+        # start() (_daily_export_loop). The old trigger waited for a 17:00 ET
+        # 5M bar, but CME futures halt 17:00-18:00 ET every day, so no 17:xx
+        # bar ever arrives and the export could never fire.
+
+        # 1. LIVE V14.0_O runs first
+        try:
+            self._live_manage_bar(ts, h, l, c)
+            f5 = self.ind_5m.update(ts, o, h, l, c)
+            if f5 is not None:
+                sig_live = eval_v14_signal(f5, True, True, self.cfg["live_v14_0_o"]["min_sl_pts"])
+                if sig_live is not None:
+                    self._live_try_open(ts, c, sig_live[0], sig_live[1], sig_live[2])
+        except Exception as e:
+            self.logger.exception("LIVE V14.0_O error: %s", e)
+            f5 = None
+
+        # 2. ALL 5 Shadows receive EVERY closed 5M candle for 5M SL/TP/Time-Stop + state persistence
+        csv_p = self.cfg["shadow_hub"]["shadow_trades_csv"]
+        for sh in self.shadows:
+            try:
+                sh.on_5m_bar_manage(ts, h, l, c, csv_p)
+                if sh.type == "V14_5M" and f5 is not None:
+                    s = eval_v14_signal(f5, sh.scfg["use_s1"], sh.scfg["use_s3"], sh.scfg["min_sl_pts"])
+                    if s is not None:
+                        sh.try_open(ts, c, s[0], s[1], s[2], 1, csv_p)
+            except Exception as e:
+                self.logger.error("Shadow %s 5M error: %s", sh.id, e)
+
+        # Persist shadow_state.json + shadow_leaderboard.json on EVERY 5M candle close
+        try:
+            self._save_shadow_state_and_leaderboard()
+        except Exception as e:
+            self.logger.error("Shadow persistence error: %s", e)
+        # V14 decision telemetry + latest-10 trades JSON (display only; never affects trading)
+        try:
+            if f5 is not None:
+                self.last_f5 = f5
+            self._write_telemetry(ts, getattr(self, "last_f5", None), c)
+            self._write_v14_trades(c)
+        except Exception as e:
+            self.logger.error("V14 telemetry/trades write error: %s", e)
+
+
+    def _on_closed_1h_bar(self, ts: datetime, o: float, h: float, l: float, c: float) -> None:
+        f1h = self.ind_1h.update(ts, o, h, l, c)
+        if f1h is None:
+            return
+        csv_p = self.cfg["shadow_hub"]["shadow_trades_csv"]
+        for sh in self.shadows:
+            try:
+                if sh.type == "V13_1H":
+                    s = eval_v13_signal(f1h, self.bull_1d_ema50, allow_s3f=True)
+                    if s: sh.try_open(ts, c, s[0], s[1], s[2], s[3], csv_p)
+                elif sh.type == "V12_1H":
+                    s = eval_v13_signal(f1h, self.bull_1d_ema50, allow_s3f=False)
+                    if s: sh.try_open(ts, c, s[0], s[1], s[2], s[3], csv_p)
+                elif sh.type == "R6H_1H":
+                    s = eval_v14_signal(f1h, True, True, 4.0)
+                    if s: sh.try_open(ts, c, s[0], s[1], s[2], 1, csv_p)
+                elif sh.type == "V93_1H":
+                    s = eval_v93_signal(f1h)
+                    if s: sh.try_open(ts, c, s[0], s[1], s[2], 1, csv_p)
+            except Exception as e:
+                self.logger.error("Shadow %s 1H error: %s", sh.id, e)
+        try:
+            self._save_shadow_state_and_leaderboard()
+        except Exception as e:
+            self.logger.error("Shadow 1H persistence error: %s", e)
+        # V14 decision telemetry + latest-10 trades JSON (display only; never affects trading)
+        try:
+            self._write_telemetry(ts, getattr(self, "last_f5", None), c)
+            self._write_v14_trades(c)
+        except Exception as e:
+            self.logger.error("V14 telemetry/trades write error: %s", e)
+
+
+    def _on_rt_5sec_bar(self, bars: Any, has_new_bar: bool) -> None:
+        if not has_new_bar or not bars:
+            return
+        b = bars[-1]
+        ts = b.time.astimezone(self.tz)
+        b5_key = ts.replace(minute=(ts.minute // 5) * 5, second=0, microsecond=0)
+        if self.b5 is None:
+            self.b5 = {"k": b5_key, "o": b.open_, "h": b.high, "l": b.low, "c": b.close}
+        elif b5_key != self.b5["k"]:
+            old = self.b5
+            self.b5 = {"k": b5_key, "o": b.open_, "h": b.high, "l": b.low, "c": b.close}
+            self._on_closed_5m_bar(old["k"], old["o"], old["h"], old["l"], old["c"])
+        else:
+            self.b5["h"] = max(self.b5["h"], b.high); self.b5["l"] = min(self.b5["l"], b.low); self.b5["c"] = b.close
+
+        b1h_key = ts.replace(minute=0, second=0, microsecond=0)
+        if self.b1h is None:
+            self.b1h = {"k": b1h_key, "o": b.open_, "h": b.high, "l": b.low, "c": b.close}
+        elif b1h_key != self.b1h["k"]:
+            old = self.b1h
+            self.b1h = {"k": b1h_key, "o": b.open_, "h": b.high, "l": b.low, "c": b.close}
+            self._on_closed_1h_bar(old["k"], old["o"], old["h"], old["l"], old["c"])
+        else:
+            self.b1h["h"] = max(self.b1h["h"], b.high); self.b1h["l"] = min(self.b1h["l"], b.low); self.b1h["c"] = b.close
+
+    def start(self) -> None:
+        ic = self.cfg["ibkr"]
+        self.ib.connect(ic["host"], ic["port"], clientId=ic["client_id"])
+        # Subscribe to the streaming account summary so _get_equity() can read
+        # the local accountValues() cache inside event callbacks without a
+        # blocking call (see _get_equity note).
+        self.ib.reqAccountSummary()
+        self.mes_c = self._resolve_front(ic["micro_symbol"])
+        self.es_c = self._resolve_front(ic["std_symbol"])
+        self.logger.info("Connected! MES=%s | ES=%s | 1 Live + %d Persistent Shadows", self.mes_c.localSymbol, self.es_c.localSymbol, len(self.shadows))
+        self._warmup_indicators()
+        rt_bars = self.ib.reqRealTimeBars(self.es_c, 5, "TRADES", False)
+        rt_bars.updateEvent += self._on_rt_5sec_bar
+        # Real fill prices for the trade record (see _on_exec_details).
+        self.ib.execDetailsEvent += self._on_exec_details
+        self.logger.info("Subscribed to execution details (live fill tracking).")
+        try:
+            self._maybe_amend_last_close()  # pending amend across a restart
+        except Exception as e:
+            self.logger.error("Pending fill amend failed: %s", e)
+        threading.Thread(target=self._daily_export_loop, daemon=True).start()
+        self.logger.info("V14 Hub v3 ACTIVE (Every-5M Sync + shadow_state.json + Daily ET 17:00 Drive Export).")
+        self.ib.run()
+
+
+if __name__ == "__main__":
+    cfg_file = sys.argv[1] if len(sys.argv) > 1 else "v14_hub_config_v3.json"
+    hub = V14LiveShadowHub(json.loads(Path(cfg_file).read_text(encoding="utf-8")))
+    hub.start()

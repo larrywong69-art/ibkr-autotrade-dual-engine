@@ -6,7 +6,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <title>AutoTrade 旗艦三引擎單倉守護交易系統 (V13.0 官方正式版) — 實體模擬監控儀表板</title>
+  <title>AutoTrade V14 實盤＋影子策略監控儀表板 (V14.0_O) — 實體模擬監控儀表板</title>
+  <style>#kpi-section-wrapper,#v13-telemetry-section,#v13-history-section,#tele-active-pos-banner,#mes-mnq-grid{display:none!important}</style>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     :root {
@@ -49,24 +50,24 @@
         <div>
           <div class="flex items-center gap-2 flex-wrap">
             <h1 class="text-lg sm:text-xl font-bold text-[var(--foreground)] tracking-tight">
-              AutoTrade 旗艦三引擎單倉守護引擎 (V13.0 官方正式版)
+              AutoTrade V14 實盤＋影子策略引擎 (V14.0_O)
             </h1>
             <button id="app-version-badge" type="button" onclick="checkAppUpdates(true)" title="點擊檢查 GitHub 最新版本" class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-[var(--accent)] hover:bg-blue-500/15 text-[var(--foreground)] border border-[var(--border)] transition-all cursor-pointer">
-              v13.0.0
+              v14.0.0
             </button>
             <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/15 text-blue-500 border border-blue-500/25">
-              🔥 V13.0 三引擎單倉旗艦 (MES 100% 核心池)
+              🔥 V14.0_O 實盤 (5M S1+S3 · 市價入場)
             </span>
             <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-500 border border-emerald-500/25">
-              ⚡ V13.0 MNQ 已停用 (0% 資金)
+              ⚡ V13.0 已停用 (2026-12-04)
             </span>
             <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/15 text-indigo-400 border border-indigo-500/25 flex items-center gap-1.5">
               <span class="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse"></span>
-              S2 恐慌反彈 ＋ S1 箱體反轉 ＋ S3-F 高 ADX 衰竭 ＋ 36h 時間平倉 (CAGR 72.5% / MDD 7.5%)
+              V14.0_O 5M S1 箱體反轉 ＋ S3 衰竭 ＋ 5 影子策略對照 ＋ 6h 時間止損 ＋ 2% 每日熔斷
             </span>
           </div>
           <p class="text-xs text-[var(--muted-foreground)] mt-1">
-            單一 IBKR 實體連線 • 1H 訊號判定 / 5M 讓價 1 Tick 限價入場 (300秒不追價) • CME 原生 STP 託管止蝕 ＋ 36h 硬性時間平倉保護
+            單一 IBKR 實體連線 • 5M 訊號判定 / 市價入場 • CME 原生 STP 託管止蝕 ＋ 6h 時間止損 ＋ 2% 每日熔斷 • 每日美東 17:00 匯出報告至 Drive
           </p>
         </div>
       </div>
@@ -86,13 +87,13 @@
 
         <div class="flex items-center gap-2 flex-wrap">
           <!-- 全局自動交易開關 -->
-          <button id="btn-toggle-global" onclick="toggleGlobalTrading()" class="px-3.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-500 border border-emerald-500/30 text-xs font-bold transition-all flex items-center gap-1.5 active:scale-95 shadow-sm">
+          <button id="btn-toggle-global" onclick="toggleGlobalTrading()" style="display:none" class="px-3.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-500 border border-emerald-500/30 text-xs font-bold transition-all flex items-center gap-1.5 active:scale-95 shadow-sm">
             <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
             <span id="btn-toggle-global-text">全自動運作中</span>
           </button>
 
           <!-- 全局一鍵緊急平倉 -->
-          <button id="btn-emergency-flat-all" onclick="emergencyFlatAll()" class="px-3 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold transition-all flex items-center gap-1 active:scale-95 shadow-sm shadow-rose-500/20">
+          <button id="btn-emergency-flat-all" onclick="emergencyFlatAll()" style="display:none" class="px-3 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold transition-all flex items-center gap-1 active:scale-95 shadow-sm shadow-rose-500/20">
             🛑 一鍵全平 (兩盤)
           </button>
 
@@ -164,6 +165,102 @@
           <button onclick="document.getElementById('diag-gdrive-banner').classList.add('hidden')" class="px-2 py-1 rounded-lg bg-[var(--accent)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]">✕</button>
         </div>
       </div>
+    </div>
+
+    <!-- ==================================================================== -->
+    <!-- 🔥 V14.0_O 實盤＋影子策略六策略對照 (V14 Hub, 每 1H 收盤更新) -->
+    <!-- ==================================================================== -->
+    <div id="v14-section" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+      <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold text-[var(--foreground)]">🔥 V14 六策略實盤＋影子對照</h2>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">V14.0_O 實盤（紙戶口 DUR340589）＋ 5 影子策略 • 每 1H 收盤更新 • 每日美東 17:00 匯出報告至 Drive</p>
+        </div>
+        <div class="text-xs font-mono text-[var(--muted-foreground)]" id="v14-updated">更新於: --</div>
+      </div>
+      <div id="v14-live-summary" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs"></div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs">
+          <thead>
+            <tr class="text-left text-[var(--muted-foreground)] border-b border-[var(--border)]">
+              <th class="py-1.5 pr-2">策略</th><th class="py-1.5 pr-2">模式</th><th class="py-1.5 pr-2">淨值 (USD)</th><th class="py-1.5 pr-2">累計回報</th><th class="py-1.5 pr-2">當日損益</th><th class="py-1.5 pr-2">MDD</th><th class="py-1.5 pr-2">交易數</th><th class="py-1.5 pr-2">勝率</th><th class="py-1.5 pr-2">PF</th><th class="py-1.5">持倉</th>
+            </tr>
+          </thead>
+          <tbody id="v14-leaderboard-body">
+            <tr><td colspan="10" class="py-2 text-[var(--muted-foreground)]">載入 V14 數據中…</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="text-[11px] text-[var(--muted-foreground)]">V13 已於 2026-12-04 停用；本頁其餘 V13 數據為停用前最後狀態，僅供歷史參考。V14 交易明細見每日 Drive 報告（美東 17:00）。</p>
+    </div>
+
+    <!-- ==================================================================== -->
+    <!-- ⚡ V14.0_O 決策區 (5M 訊號判定) -->
+    <!-- ==================================================================== -->
+    <div id="v14-decision-section" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+      <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold text-[var(--foreground)]">⚡ V14.0_O 決策區 (5M)</h2>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">5M 箱體反轉 (S1) ＋ 5M 乖離回歸 (S3) • 市價入場 • 每 5M 收盤更新</p>
+        </div>
+        <div class="text-xs font-mono text-[var(--muted-foreground)]" id="v14-dec-updated">更新於: --</div>
+      </div>
+      <div id="v14-dec-signal" class="p-3 rounded-xl bg-[var(--background)]/60 border border-[var(--border)] text-sm font-bold">載入 V14 決策數據中…</div>
+      <div id="v14-dec-features" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 text-xs"></div>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <div class="border border-[var(--border)] rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-bold">📦 S1 · 5M 箱體反轉</span>
+            <span id="v14-dec-s1-badge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-500/15 text-slate-400 border border-slate-500/25">--</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div><div class="font-bold text-[var(--muted-foreground)] mb-1">多頭 (箱底)</div><div id="v14-dec-s1-long" class="space-y-1"></div></div>
+            <div><div class="font-bold text-[var(--muted-foreground)] mb-1">空頭 (箱頂)</div><div id="v14-dec-s1-short" class="space-y-1"></div></div>
+          </div>
+        </div>
+        <div class="border border-[var(--border)] rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-bold">📉 S3 · 5M 乖離回歸</span>
+            <span id="v14-dec-s3-badge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-500/15 text-slate-400 border border-slate-500/25">--</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div><div class="font-bold text-[var(--muted-foreground)] mb-1">多頭 (超跌回歸)</div><div id="v14-dec-s3-long" class="space-y-1"></div></div>
+            <div><div class="font-bold text-[var(--muted-foreground)] mb-1">空頭 (超漲回歸)</div><div id="v14-dec-s3-short" class="space-y-1"></div></div>
+          </div>
+        </div>
+      </div>
+      <div id="v14-dec-gates" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs"></div>
+      <div id="v14-dec-pos" class="p-3 rounded-xl bg-[var(--background)]/60 border border-[var(--border)] text-xs"></div>
+    </div>
+
+    <!-- ==================================================================== -->
+    <!-- 📋 V14 最新 10 對成交 (實盤＋影子) -->
+    <!-- ==================================================================== -->
+    <div id="v14-trades-section" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+      <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold text-[var(--foreground)]">📋 V14 最新 10 對成交</h2>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">實盤 V14.0_O ＋ 5 影子策略 • 持倉中顯示為 OPEN（盈虧按最新價估算）</p>
+        </div>
+        <div class="flex items-center gap-1.5 text-xs" id="v14-trades-filters">
+          <button onclick="setV14TradesFilter('all', this)" class="px-2.5 py-1 rounded-lg bg-[var(--card)] text-[var(--foreground)] font-bold shadow-xs border border-[var(--border)]">全部</button>
+          <button onclick="setV14TradesFilter('LIVE', this)" class="px-2.5 py-1 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] border border-transparent">實盤</button>
+          <button onclick="setV14TradesFilter('SHADOW', this)" class="px-2.5 py-1 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] border border-transparent">影子</button>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs">
+          <thead>
+            <tr class="text-left text-[var(--muted-foreground)] border-b border-[var(--border)]">
+              <th class="py-1.5 pr-2">策略</th><th class="py-1.5 pr-2">方向</th><th class="py-1.5 pr-2">開倉</th><th class="py-1.5 pr-2">平倉</th><th class="py-1.5 pr-2">數量</th><th class="py-1.5 pr-2">開倉價</th><th class="py-1.5 pr-2">平倉價</th><th class="py-1.5 pr-2">盈虧 (USD)</th><th class="py-1.5 pr-2">原因</th><th class="py-1.5">狀態</th>
+            </tr>
+          </thead>
+          <tbody id="v14-trades-body">
+            <tr><td colspan="10" class="py-2 text-[var(--muted-foreground)]">載入 V14 成交中…</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="text-[11px] text-[var(--muted-foreground)]" id="v14-trades-count">顯示中：-- 組</p>
     </div>
 
     <!-- 4 大核心全域 KPI 指標區塊 (支援摺疊縮減空間) -->
@@ -339,7 +436,7 @@
     <!-- ==================================================================== -->
     <!-- 📊 策略實時偵測狀態與開平倉就緒矩陣 (Live Signal & Readiness Matrix) -->
     <!-- ==================================================================== -->
-    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+    <div id="v13-telemetry-section" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
       
       <!-- 區塊標題與總結 -->
       <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
@@ -350,7 +447,7 @@
               <span>策略實時偵測狀態與開平倉就緒矩陣 (Live Readiness Matrix)</span>
             </h2>
             <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-500/15 text-indigo-400 border border-indigo-500/25">
-              V13.0 三引擎單倉旗艦巡航
+              V13.0 已停用 · 最後狀態 (2026-12-04)
             </span>
             <span id="tele-market-regime-badge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
               1H 指標實時計算
@@ -360,7 +457,7 @@
             </span>
           </div>
           <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
-            5分鐘高頻掃描 1H 結構指標 • S1 (16H箱體反轉) 與 S2 (恐慌極值反彈) 開倉條件診斷 • 嚴格防呆防追價與 36h 時間平倉保護
+            5分鐘高頻掃描 1H 結構指標 • S1 (16H箱體反轉) 與 S2 (恐慌極值反彈) 開倉條件診斷 • 嚴格防呆防追價與 36h 時間平倉保護（V13 已於 2026-12-04 停用，此區為最後狀態，僅供參考）
           </p>
         </div>
 
@@ -389,7 +486,7 @@
           <div class="font-sans"><span class="text-[var(--muted-foreground)]">S3-F:</span> <b id="compact-tele-s3" class="text-slate-400 font-bold">⚪ 高 ADX 監控中</b></div>
         </div>
         <div class="flex items-center gap-2">
-          <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-sans">V13.0 三引擎單倉巡航</span>
+          <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-sans">V13.0 已停用 · 最後狀態</span>
           <button onclick="toggleTelemetryCollapse()" class="text-xs text-blue-500 hover:underline font-bold font-sans cursor-pointer">展開詳細矩陣 ▼</button>
         </div>
       </div>
@@ -896,19 +993,19 @@
     <!-- ==================================================================== -->
     <!-- 雙策略合併實體成交紀錄 (Combined Live Execution Ledger) -->
     <!-- ==================================================================== -->
-    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+    <div id="v13-history-section" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
       
       <!-- 表格工具列 -->
       <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
         <div>
           <div class="flex items-center gap-2">
-            <h2 class="text-base font-bold text-[var(--foreground)]">📋 雙策略實體成交流水簿 (IBKR Live Executions)</h2>
+            <h2 class="text-base font-bold text-[var(--foreground)]">📋 V13 歷史成交流水簿 (IBKR Live Executions)</h2>
             <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
               100% IBKR 官方同步
             </span>
           </div>
           <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
-            實時同步 CME MES (V13.0 三引擎單倉旗艦) 官方成交流水 • 零模擬假數據
+            V13 歷史成交流水（截至 2026-12-04 停用前）• 零模擬假數據
           </p>
         </div>
 
@@ -969,9 +1066,9 @@
               <td colspan="8" class="py-12 text-center">
                 <div class="max-w-md mx-auto space-y-2">
                   <div class="text-2xl">🏛️</div>
-                  <div class="text-sm font-bold text-[var(--foreground)]">V13.0 三引擎單倉旗艦引擎連線待命中</div>
+                  <div class="text-sm font-bold text-[var(--foreground)]">V13 引擎已停用（2026-12-04）</div>
                   <div class="text-xs text-[var(--muted-foreground)] leading-relaxed">
-                    尚未有今日平倉紀錄。V13.0 策略已鎖定 CME MES 主力合約（S2恐慌反彈 ＋ S1箱體反轉 ＋ S3-F高ADX衰竭三引擎），一旦觸發信號將自動向 IBKR 下發 5M 原價限價委託。
+                    尚未有今日平倉紀錄。V13 已停用；現行策略為 V14.0_O 實盤（5M 訊號、市價入場），交易明細見每日 Drive 報告。
                   </div>
                 </div>
               </td>
@@ -1519,7 +1616,7 @@
 
       const allGroups = (Array.isArray(LIVE_PAIRED_TRADES) && LIVE_PAIRED_TRADES.length > 0)
         ? LIVE_PAIRED_TRADES
-        : pairExecutionTrades(LIVE_TRADES_DATA);
+        : pairExecutionTrades(LIVE_TRADES_DATA).slice(0, 10);
 
       let filtered = allGroups;
       if (currentFilter === 'v43') {
@@ -1542,9 +1639,9 @@
           <td colspan="8" class="py-12 text-center">
             <div class="max-w-md mx-auto space-y-2">
               <div class="text-2xl">🏛️</div>
-              <div class="text-sm font-bold text-[var(--foreground)]">V13.0 三引擎單倉旗艦引擎連線待命中</div>
+              <div class="text-sm font-bold text-[var(--foreground)]">V13 引擎已停用（2026-12-04）</div>
               <div class="text-xs text-[var(--muted-foreground)] leading-relaxed">
-                尚未有此篩選條件下的成交紀錄。V13.0 系統正全天候持續掃描 CME MES 三引擎訊號。
+                尚未有此篩選條件下的成交紀錄。V13 已停用；現行策略為 V14.0_O 實盤，交易明細見每日 Drive 報告。
               </div>
             </div>
           </td>
@@ -1873,7 +1970,9 @@
 
     function initAllCollapseStates() {
       COLLAPSIBLE_SECTIONS.forEach(sec => {
-        const isCollapsed = localStorage.getItem(`dashboard_${sec}_collapsed`) === 'true';
+        const stored = localStorage.getItem(`dashboard_${sec}_collapsed`);
+        // V13 歷史流水簿預設摺疊 (V14 流水表已係主表); 其餘沿用已儲存偏好, 未設定則展開
+        const isCollapsed = stored === null ? (sec === 'trades') : (stored === 'true');
         setSectionCollapse(sec, isCollapsed);
       });
       updateGlobalCollapseButtonState();
@@ -2222,8 +2321,8 @@
         const trades = data.recent_trades || [];
         LIVE_TRADES_DATA = trades;
         LIVE_PAIRED_TRADES = (Array.isArray(data.paired_trades) && data.paired_trades.length > 0)
-          ? data.paired_trades.slice(0, 30)
-          : pairExecutionTrades(trades, fxRate).slice(0, 30);
+          ? data.paired_trades.slice(0, 10)
+          : pairExecutionTrades(trades, fxRate).slice(0, 10);
         const totCountEl = document.getElementById('total-trades-count');
         if (totCountEl) totCountEl.innerText = `${LIVE_PAIRED_TRADES.length} 組 (${trades.length} 筆)`;
         renderTable();
@@ -2849,7 +2948,193 @@
     // 每 2 秒自動拉取與狀態初始化
     updatePinButtonUI();
     initAllCollapseStates();
-    setInterval(pollTradeStatus, 2000);
+    // V14.0_O 實盤＋影子六策略排行榜 (讀取 v14 hub 每 1H 收盤寫出的 shadow_leaderboard.json)
+    async function pollV14Leaderboard() {
+      const body = document.getElementById('v14-leaderboard-body');
+      const summary = document.getElementById('v14-live-summary');
+      const updated = document.getElementById('v14-updated');
+      try {
+        const res = await fetch('shadow_leaderboard.json?_t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const rows = await res.json();
+        if (!body || !Array.isArray(rows) || rows.length === 0) return;
+        const fmt = (n) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        body.innerHTML = rows.map(function (r) {
+          const live = r.mode === 'LIVE';
+          const pnlCls = (r.daily_pnl || 0) >= 0 ? 'text-emerald-500' : 'text-rose-500';
+          const retCls = (r.total_ret_pct || 0) >= 0 ? 'text-emerald-500' : 'text-rose-500';
+          return '<tr class="border-t border-[var(--border)]">'
+            + '<td class="py-2 pr-2 font-bold">' + (live ? '🔥 ' : '') + r.strategy + '</td>'
+            + '<td class="py-2 pr-2">' + r.mode + '</td>'
+            + '<td class="py-2 pr-2 font-mono">$' + fmt(r.equity) + '</td>'
+            + '<td class="py-2 pr-2 font-mono ' + retCls + '">' + ((r.total_ret_pct || 0) >= 0 ? '+' : '') + r.total_ret_pct + '%</td>'
+            + '<td class="py-2 pr-2 font-mono ' + pnlCls + '">' + ((r.daily_pnl || 0) >= 0 ? '+' : '') + '$' + fmt(r.daily_pnl) + '</td>'
+            + '<td class="py-2 pr-2 font-mono">' + r.mdd_pct + '%</td>'
+            + '<td class="py-2 pr-2 font-mono">' + r.trades + '</td>'
+            + '<td class="py-2 pr-2 font-mono">' + r.wr_pct + '%</td>'
+            + '<td class="py-2 pr-2 font-mono">' + r.pf + '</td>'
+            + '<td class="py-2 font-bold">' + r.open_pos + '</td></tr>';
+        }).join('');
+        body.dataset.loaded = '1';
+        const live = rows.find(function (r) { return r.mode === 'LIVE'; });
+        if (live && summary) {
+          const pnlCls = (live.daily_pnl || 0) >= 0 ? 'text-emerald-500' : 'text-rose-500';
+          summary.innerHTML = '<div class="bg-[var(--background)]/60 border border-[var(--border)] rounded-xl p-2.5"><div class="text-[var(--muted-foreground)]">實盤淨值 (USD)</div><div class="text-base font-bold font-mono mt-0.5">$' + fmt(live.equity) + '</div></div>'
+            + '<div class="bg-[var(--background)]/60 border border-[var(--border)] rounded-xl p-2.5"><div class="text-[var(--muted-foreground)]">實盤當日損益</div><div class="text-base font-bold font-mono mt-0.5 ' + pnlCls + '">' + ((live.daily_pnl || 0) >= 0 ? '+' : '') + '$' + fmt(live.daily_pnl) + '</div></div>'
+            + '<div class="bg-[var(--background)]/60 border border-[var(--border)] rounded-xl p-2.5"><div class="text-[var(--muted-foreground)]">實盤持倉</div><div class="text-base font-bold mt-0.5">' + live.open_pos + '</div></div>'
+            + '<div class="bg-[var(--background)]/60 border border-[var(--border)] rounded-xl p-2.5"><div class="text-[var(--muted-foreground)]">實盤交易 / 勝率</div><div class="text-base font-bold font-mono mt-0.5">' + live.trades + ' 筆 / ' + live.wr_pct + '%</div></div>';
+        }
+        if (updated) updated.textContent = '更新於: ' + new Date().toLocaleTimeString('zh-HK', { hour12: false }) + ' (每 1H 收盤更新)';
+      } catch (e) {
+        if (body && !body.dataset.loaded) body.innerHTML = '<tr><td colspan="10" class="py-2 text-[var(--muted-foreground)]">未能讀取 V14 數據（hub 未寫出排行榜或未到 1H 收盤）。</td></tr>';
+      }
+    }
+    setInterval(pollV14Leaderboard, 5000);
+    pollV14Leaderboard();
+    // ---- V14 決策區 + 最新 10 對成交 (v14_telemetry.json / v14_trades.json) ----
+    let V14_TRADES_CACHE = [];
+    let V14_TRADES_FILTER = 'all';
+    function v14CheckRow(label, ok) {
+      return '<div class="flex items-center gap-1.5"><span class="' + (ok ? 'text-emerald-500' : 'text-rose-500') + ' font-bold">' + (ok ? '✓' : '✗') + '</span><span class="' + (ok ? '' : 'text-[var(--muted-foreground)]') + '">' + label + '</span></div>';
+    }
+    function v14RenderChecklist(elId, conds) {
+      const el = document.getElementById(elId);
+      if (!el || !Array.isArray(conds)) return;
+      el.innerHTML = conds.map(function (c) { return v14CheckRow(c[0], !!c[1]); }).join('');
+    }
+    function v14SetBadge(elId, active) {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      el.textContent = active ? '🔥 訊號' : '巡航等待';
+      el.className = active
+        ? 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/25'
+        : 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-500/15 text-slate-400 border border-slate-500/25';
+    }
+    async function pollV14Telemetry() {
+      try {
+        const res = await fetch('v14_telemetry.json?_t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const t = await res.json();
+        const sigEl = document.getElementById('v14-dec-signal');
+        if (sigEl && t.diag) {
+          const sig = t.diag.signal;
+          const barTxt = t.bar_5m ? String(t.bar_5m).slice(11, 16) + ' ET' : '--';
+          const priceTxt = (t.price !== undefined && t.price !== null) ? Number(t.price).toLocaleString('en-US', { minimumFractionDigits: 2 }) : '--';
+          sigEl.innerHTML = (sig ? '🔥 ' + sig.sub + ' ' + (sig.side === 1 ? '多頭' : '空頭') + ' 訊號 (R ' + sig.r + ' 點) • ' : '') + t.diag.reason
+            + ' <span class="text-[var(--muted-foreground)] font-normal">• 5M 收盤 ' + barTxt + ' • 市價 ' + priceTxt + '</span>';
+        }
+        const fEl = document.getElementById('v14-dec-features');
+        if (fEl && t.f5) {
+          const f = t.f5;
+          const boxAtr = (f.atr && f.atr > 0) ? (f.box16 / f.atr).toFixed(1) + '×ATR' : '--';
+          const cells = [
+            ['ATR', f.atr], ['ADX', f.adx], ['RSI(2)', f.rsi2_prev], ['EMA20', f.ema20],
+            ['EMA50', f.ema50], ['EMA200', f.ema200],
+            ['16×5M 箱體', f.bl16 + ' – ' + f.bh16 + ' (' + boxAtr + ')'],
+            ['自相關', f.ac],
+          ];
+          fEl.innerHTML = cells.map(function (c) {
+            return '<div class="bg-[var(--background)]/60 border border-[var(--border)] rounded-xl p-2"><div class="text-[var(--muted-foreground)]">' + c[0] + '</div><div class="font-bold font-mono mt-0.5">' + c[1] + '</div></div>';
+          }).join('');
+        }
+        if (t.diag) {
+          v14RenderChecklist('v14-dec-s1-long', t.diag.s1_long);
+          v14RenderChecklist('v14-dec-s1-short', t.diag.s1_short);
+          v14RenderChecklist('v14-dec-s3-long', t.diag.s3_long);
+          v14RenderChecklist('v14-dec-s3-short', t.diag.s3_short);
+          const sig = t.diag.signal;
+          v14SetBadge('v14-dec-s1-badge', !!(sig && sig.sub === 'S1_BOX_REV'));
+          v14SetBadge('v14-dec-s3-badge', !!(sig && sig.sub === 'S3_EXT_FADE'));
+        }
+        const gEl = document.getElementById('v14-dec-gates');
+        if (gEl && t.gates) {
+          const g = t.gates;
+          const coolTxt = function (u) { return u ? '冷卻至 ' + String(u).slice(11, 16) : '無'; };
+          const cl = g.consec_loss || {};
+          const cells = [
+            ['死區 (ET 16–20)', g.deadzone ? '🔴 死區時段' : '🟢 活躍時段'],
+            ['每日熔斷 (2%)', g.breaker_halted ? '🔴 已熔斷停市' : '🟢 未觸發'],
+            ['回撤減速', 'DD ' + g.dd_pct + '% • 風險 ' + g.throttle + '×'],
+            ['連輸冷卻', '多頭 ' + coolTxt(g.cool_long_until) + ' / 空頭 ' + coolTxt(g.cool_short_until) + ' (連輸 ' + (cl['1'] || 0) + '/' + (cl['-1'] || 0) + ')'],
+          ];
+          gEl.innerHTML = cells.map(function (c) {
+            return '<div class="bg-[var(--background)]/60 border border-[var(--border)] rounded-xl p-2.5"><div class="text-[var(--muted-foreground)]">' + c[0] + '</div><div class="font-bold mt-0.5">' + c[1] + '</div></div>';
+          }).join('');
+        }
+        const pEl = document.getElementById('v14-dec-pos');
+        if (pEl && t.live) {
+          const p = t.live.pos;
+          const eqTxt = '$' + Number(t.live.equity || 0).toLocaleString('en-US', { minimumFractionDigits: 2 });
+          if (!p) {
+            pEl.innerHTML = '目前無實盤持倉 • 實盤淨值 ' + eqTxt + ' • 等待 5M 訊號';
+          } else {
+            const dirTxt = p.side === 1 ? '多頭' : '空頭';
+            const qtyTxt = (p.qty_es > 0 ? p.qty_es + ' ES' : '') + (p.qty_es > 0 && p.qty_mes > 0 ? ' + ' : '') + (p.qty_mes > 0 ? p.qty_mes + ' MES' : '');
+            const pnlCls = (p.unreal_usd || 0) >= 0 ? 'text-emerald-500' : 'text-rose-500';
+            pEl.innerHTML = '🔥 持倉中：' + p.sub + ' ' + dirTxt + ' • ' + qtyTxt + ' • 入場 ' + p.entry + ' • 止蝕 ' + p.sl
+              + ' • TP1 ' + p.tp1 + (p.tp1_hit ? ' (已觸發)' : '') + ' • TP2 ' + p.tp2 + (p.tp2_hit ? ' (已觸發)' : '') + ' • TP3 ' + p.tp3
+              + ' • 6h 倒數剩 ' + p.time_stop_in_min + ' 分鐘 • 未實現 <span class="font-bold font-mono ' + pnlCls + '">' + ((p.unreal_usd || 0) >= 0 ? '+' : '') + '$' + Number(p.unreal_usd || 0).toLocaleString('en-US', { minimumFractionDigits: 2 }) + '</span>'
+              + ' • 實盤淨值 ' + eqTxt;
+          }
+        }
+        const upd = document.getElementById('v14-dec-updated');
+        if (upd) upd.textContent = '更新於: ' + new Date().toLocaleTimeString('zh-HK', { hour12: false }) + ' (每 5M 收盤更新)';
+      } catch (e) { /* keep last rendered state */ }
+    }
+    function v14RenderTrades() {
+      const body = document.getElementById('v14-trades-body');
+      const countEl = document.getElementById('v14-trades-count');
+      if (!body) return;
+      let rows = V14_TRADES_CACHE || [];
+      if (V14_TRADES_FILTER !== 'all') rows = rows.filter(function (r) { return r.mode === V14_TRADES_FILTER; });
+      if (rows.length === 0) {
+        body.innerHTML = '<tr><td colspan="10" class="py-6 text-center text-[var(--muted-foreground)]">暫無 V14 成交（實盤＋影子均未開倉）。</td></tr>';
+      } else {
+        body.innerHTML = rows.map(function (r) {
+          const pnlCls = (r.pnl_usd || 0) >= 0 ? 'text-emerald-500' : 'text-rose-500';
+          const dirTxt = r.side === 1 ? '多頭' : '空頭';
+          const ot = String(r.open_time || '').slice(5, 16).replace('T', ' ');
+          const ct = r.close_time ? String(r.close_time).slice(5, 16).replace('T', ' ') : '--';
+          return '<tr class="border-t border-[var(--border)]">'
+            + '<td class="py-2 pr-2 font-bold">' + (r.mode === 'LIVE' ? '🔥 ' : '') + r.strategy + '</td>'
+            + '<td class="py-2 pr-2">' + dirTxt + '</td>'
+            + '<td class="py-2 pr-2 font-mono">' + ot + '</td>'
+            + '<td class="py-2 pr-2 font-mono">' + ct + '</td>'
+            + '<td class="py-2 pr-2 font-mono">' + r.qty_mes_eq + '</td>'
+            + '<td class="py-2 pr-2 font-mono">' + r.entry_px + '</td>'
+            + '<td class="py-2 pr-2 font-mono">' + ((r.exit_px !== null && r.exit_px !== undefined) ? r.exit_px : '--') + '</td>'
+            + '<td class="py-2 pr-2 font-mono ' + pnlCls + '">' + ((r.pnl_usd || 0) >= 0 ? '+' : '') + '$' + Number(r.pnl_usd || 0).toLocaleString('en-US', { minimumFractionDigits: 2 }) + '</td>'
+            + '<td class="py-2 pr-2">' + r.reason + '</td>'
+            + '<td class="py-2 font-bold">' + (r.status === 'OPEN' ? '持倉中' : '已平倉') + '</td></tr>';
+        }).join('');
+      }
+      if (countEl) countEl.textContent = '顯示中：' + rows.length + ' 組（最新 10 對）';
+    }
+    function setV14TradesFilter(mode, btn) {
+      V14_TRADES_FILTER = mode;
+      const wrap = document.getElementById('v14-trades-filters');
+      if (wrap) {
+        const btns = wrap.querySelectorAll('button');
+        btns.forEach(function (b) {
+          b.className = 'px-2.5 py-1 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] border border-transparent';
+        });
+        if (btn) btn.className = 'px-2.5 py-1 rounded-lg bg-[var(--card)] text-[var(--foreground)] font-bold shadow-xs border border-[var(--border)]';
+      }
+      v14RenderTrades();
+    }
+    async function pollV14Trades() {
+      try {
+        const res = await fetch('v14_trades.json?_t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const rows = await res.json();
+        if (Array.isArray(rows)) { V14_TRADES_CACHE = rows; v14RenderTrades(); }
+      } catch (e) { /* keep last rendered state */ }
+    }
+    setInterval(pollV14Telemetry, 10000);
+    setInterval(pollV14Trades, 10000);
+    pollV14Telemetry();
+    pollV14Trades();
+    setInterval(pollTradeStatus, 30000);
     setInterval(() => loadPnlCalendar(CALENDAR_MONTH), 30000);
     pollTradeStatus();
     loadPnlCalendar(CALENDAR_MONTH);
@@ -2857,7 +3142,7 @@
     function exportCSV() {
       const groups = (Array.isArray(LIVE_PAIRED_TRADES) && LIVE_PAIRED_TRADES.length > 0)
         ? LIVE_PAIRED_TRADES
-        : pairExecutionTrades(LIVE_TRADES_DATA);
+        : pairExecutionTrades(LIVE_TRADES_DATA).slice(0, 10);
       let csv = "group_no,role,timestamp,symbol,direction,status,contracts,open_price,close_price,pnl_incl_fee_usd\n";
       groups.forEach((g, idx) => {
         const openP = (g.open_price !== null && g.open_price !== undefined && Number(g.open_price) > 0) ? Number(g.open_price).toFixed(2) : '';
@@ -3072,7 +3357,7 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 shadow-sm">
               <div class="flex items-center justify-between text-xs mb-2">
-                <span class="font-bold text-blue-500">🛡️ V13.0 三引擎單倉旗艦 (MES 100% 核心)</span>
+                <span class="font-bold text-blue-500">🛡️ V13.0 已停用 (MES 100% 核心)</span>
                 <span class="text-xs font-mono font-bold">${(sb.v43_mes?.trades_count || 0)} 筆成交</span>
               </div>
               <div class="text-xl font-black font-mono ${(sb.v43_mes?.net_pnl || 0) >= 0 ? 'text-emerald-500' : 'text-rose-500'}">
@@ -3638,7 +3923,7 @@
       } catch (e) {}
     }
 
-    setInterval(pollIncidentStatus, 5000);
+    setInterval(pollIncidentStatus, 30000);
     pollIncidentStatus();
 
     async function checkAppUpdates(manual = false) {
@@ -3648,7 +3933,7 @@
         const res = await fetch(`/api/version?check=${manual ? 1 : 0}&_t=` + Date.now());
         if (!res.ok) return;
         const info = await res.json();
-        const verLabel = info.tag || `v${info.version || '13.0.0'}`;
+        const verLabel = info.tag || `v${info.version || '14.0.0'}`;
         const commitSuffix = info.commit ? ` (${info.commit})` : '';
         if (badge) {
           if (info.update_available && info.latest_tag) {
@@ -3673,7 +3958,7 @@
           }
         }
       } catch (e) {
-        if (manual && badge) badge.innerText = 'v13.0.0';
+        if (manual && badge) badge.innerText = 'v14.0.0';
       }
     }
     checkAppUpdates(false);

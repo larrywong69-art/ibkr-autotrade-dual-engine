@@ -1,0 +1,14 @@
+[Unit]
+Description=IBKR AutoTrade Dual-Engine Service
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=larrywong69
+WorkingDirectory=/home/larrywong69/ibkr_paper_trading
+ExecStart=/home/larrywong69/ibkr_paper_trading/start_cloud.sh
+
+[Install]
+WantedBy=multi-user.target

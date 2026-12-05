@@ -3413,12 +3413,13 @@ class LiveIBKRDualEngine:
     # ------------------------------------------------------------------
     def _v13_get_mes_es_quantities(self):
         """回傳 (MES 口數, ES 口數) 淨持倉；未連線或查詢失敗回傳 (None, None)。"""
-        if not self.ib or not self.ib.isConnected():
+        ib = getattr(self, "ib", None)
+        if not ib or not ib.isConnected():
             return None, None
         try:
             mes_qty = 0
             es_qty = 0
-            for p in self.ib.positions(self.account_id):
+            for p in ib.positions(self.account_id):
                 sym = getattr(p.contract, "symbol", "")
                 qty = int(getattr(p, "position", 0) or 0)
                 if sym == "MES":
