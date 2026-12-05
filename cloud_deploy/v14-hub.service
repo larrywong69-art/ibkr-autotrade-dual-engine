@@ -1,5 +1,5 @@
 [Unit]
-Description=V14.0_O Live + 5 Shadow Strategies Single-Process Hub
+Description=V14.0_O (PE-A) Live + 5 Shadow Strategies Single-Process Hub
 After=network-online.target docker.service autotrade.service
 Wants=network-online.target
 
@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 User=larrywong69
 WorkingDirectory=/home/larrywong69/v14_autotrade
-ExecStart=/home/larrywong69/v14_autotrade/venv/bin/python3 /home/larrywong69/v14_autotrade/v14_hub_live_and_shadow_v3.py /home/larrywong69/v14_autotrade/v14_hub_config_v3.json
+ExecStart=/home/larrywong69/v14_autotrade/venv/bin/python3 /home/larrywong69/v14_autotrade/v14_hub_live_and_shadow_v4.py /home/larrywong69/v14_autotrade/v14_hub_config_v4.json
 Restart=always
 RestartSec=15
 OOMScoreAdjust=-500
