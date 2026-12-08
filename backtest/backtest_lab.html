@@ -181,6 +181,110 @@
       margin-top: 4px;
       flex-shrink: 0;
     }
+    .strat-item {
+      position: relative;
+      padding-right: 32px;
+    }
+    .strat-del-btn {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      border: 1px solid rgba(244,63,94,0.3);
+      background: rgba(244,63,94,0.12);
+      color: #fb7185;
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      opacity: 0.75;
+      transition: all 0.15s;
+    }
+    .strat-del-btn:hover {
+      opacity: 1;
+      background: rgba(244,63,94,0.28);
+      border-color: #f43f5e;
+      transform: scale(1.08);
+    }
+    .strat-action-btn {
+      padding: 3px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      border-radius: 6px;
+      cursor: pointer;
+      border: 1px solid rgba(16,185,129,0.45);
+      background: rgba(16,185,129,0.15);
+      color: #10b981;
+      transition: all 0.15s;
+    }
+    .strat-action-btn:hover {
+      background: rgba(16,185,129,0.28);
+    }
+    .strat-restore-btn {
+      padding: 3px 7px;
+      font-size: 10px;
+      font-weight: 600;
+      border-radius: 6px;
+      cursor: pointer;
+      border: 1px solid rgba(148,163,184,0.35);
+      background: rgba(148,163,184,0.12);
+      color: #cbd5e1;
+      display: none;
+    }
+    .strat-restore-btn:hover {
+      background: rgba(148,163,184,0.25);
+    }
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(4, 7, 15, 0.78);
+      backdrop-filter: blur(6px);
+      z-index: 9999;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-overlay.open {
+      display: flex;
+    }
+    .modal-box {
+      width: 100%;
+      max-width: 620px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: #0d1424;
+      border: 1px solid #26344d;
+      border-radius: 14px;
+      padding: 18px 20px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+    }
+    .modal-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 12px;
+      margin-top: 10px;
+    }
+    .modal-field label {
+      display: block;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+    .modal-field input, .modal-field select {
+      width: 100%;
+      box-sizing: border-box;
+      background: #070b14;
+      border: 1px solid #26344d;
+      color: #f8fafc;
+      border-radius: 7px;
+      padding: 7px 9px;
+      font-size: 12px;
+    }
     .main-col {
       display: flex;
       flex-direction: column;
@@ -343,6 +447,82 @@
       font-size: 13px;
       line-height: 1.5;
     }
+    details.adv-collapse {
+      background: #090d16;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-top: 8px;
+    }
+    details.adv-collapse > summary {
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--blue);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      list-style: none;
+      user-select: none;
+    }
+    details.adv-collapse > summary::-webkit-details-marker { display: none; }
+    details.adv-collapse > summary::after {
+      content: "▸ 展開";
+      font-size: 10px;
+      color: var(--muted);
+    }
+    details.adv-collapse[open] > summary::after {
+      content: "▾ 收合";
+    }
+    details.adv-collapse[open] > summary {
+      margin-bottom: 8px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    .sticky-run-bar {
+      position: sticky;
+      bottom: 8px;
+      z-index: 30;
+      background: rgba(17, 24, 39, 0.96);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 10px;
+      padding: 8px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+    }
+    .view-tabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 12px;
+    }
+    .view-tab-btn {
+      background: #090d16;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .view-tab-btn:hover { color: #fff; border-color: var(--blue); }
+    .view-tab-btn.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--blue);
+      color: #fff;
+    }
+    table.kpi-compact th.kpi-extra,
+    table.kpi-compact td.kpi-extra {
+      display: none;
+    }
+    .tab-hidden {
+      display: none !important;
+    }
   </style>
 </head>
 <body>
@@ -387,9 +567,11 @@
           ⚡ 一鍵更新本地回測數據 (雙通道智能同步)
         </button>
 
-        <!-- IBKR 本地歷史下載快取區 -->
-        <div style="background:#090d16; border:1px solid var(--border); border-radius:8px; padding:9px; margin-bottom:10px;">
-          <div style="font-size:11px; font-weight:700; color:var(--blue); margin-bottom:6px;">⬇️ IBKR 歷史下載快取 (支援分批抓取多年數據)</div>
+        <!-- IBKR 本地歷史下載快取區 (可摺疊以減少側欄干擾) -->
+        <details class="adv-collapse" id="ibkr-dl-collapse">
+          <summary>
+            <span>⬇️ IBKR 歷史下載與快取診斷</span>
+          </summary>
           <div class="form-grid" style="margin-bottom:6px;">
             <div>
               <label class="form-label" for="inp-ib-mode">下載模式</label>
@@ -461,7 +643,7 @@
             📥 連線本機 IBKR 開始下載並快取
           </button>
           <div id="ibkr-cache-list" style="margin-top:6px; font-size:11px; color:var(--muted);"></div>
-        </div>
+        </details>
         <div class="form-grid">
           <div class="form-group">
             <label class="form-label" for="inp-start">開始日期</label>
@@ -523,12 +705,11 @@
           <input type="number" id="inp-risk-mult" value="1.0" min="0.2" max="3.0" step="0.1" />
         </div>
 
-        <!-- 實戰五大防盲點機制開關與參數 -->
-        <div style="background:#090d16; border:1px solid rgba(56, 189, 248, 0.3); border-radius:8px; padding:10px; margin-top:10px;">
-          <div style="font-size:11px; font-weight:700; color:var(--blue); margin-bottom:8px; display:flex; align-items:center; justify-content:space-between;">
-            <span>🛡️ 實戰五大防盲點機制</span>
-            <span class="badge" style="font-size:10px;">全面開啟</span>
-          </div>
+        <!-- 實戰五大防盲點機制開關與參數 (可摺疊) -->
+        <details class="adv-collapse" id="params-adv-collapse">
+          <summary>
+            <span>🛡️ 實戰五大防盲點與 OOS 進階設定</span>
+          </summary>
           <div style="display:flex; flex-direction:column; gap:7px; font-size:11px;">
             <label style="display:flex; align-items:center; gap:6px; cursor:pointer;" title="限價止盈必須穿過目標價至少 1 Tick (+0.25) 才計成交，杜絕排隊不成交的幻想">
               <input type="checkbox" id="chk-penetration-fill" checked />
@@ -557,111 +738,45 @@
               <input type="number" id="inp-entry-slip" value="0.25" min="0" step="0.25" />
             </div>
           </div>
-        </div>
+        </details>
       </div>
 
       <!-- 3. 選擇最多 3 個策略同時比較 -->
       <div class="card">
-        <div class="card-title">
+        <div class="card-title" style="flex-wrap:wrap; gap:6px;">
           <span>⚔️ 3. 選擇策略比較（最多 3 個）</span>
-          <span id="strat-count-badge" class="badge">已選 3/3</span>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <button type="button" id="btn-restore-strategies" class="strat-restore-btn" onclick="restoreBuiltinStrategies()" title="還原已刪除的系統內建策略">↺ 還原內建</button>
+            <button type="button" class="strat-action-btn" onclick="openAddStrategyModal()">➕ 新增策略</button>
+            <span id="strat-count-badge" class="badge">已選 0/3</span>
+          </div>
         </div>
-        <div id="strategy-list" style="max-height:480px; overflow-y:auto; padding-right:4px;">
-          <!-- 最新確認核心策略版本清單 (汰除所有過期原型，僅保留基準與冠軍版本) -->
-          <div style="font-size:10px; font-weight:700; color:#10b981; margin:4px 0 4px 2px; text-transform:uppercase; letter-spacing:0.5px;">👑 最新確認核心量化策略 (V12.1 正式定版旗艦矩陣)</div>
-          
-          <!-- V12.1 全天候雙系統高周轉正式版 (V12.1-D) -->
-          <label class="strat-item selected">
-            <input type="checkbox" name="strat" value="v12.1" checked onchange="onStrategyToggle(this)" style="margin-top:3px;" />
-            <span class="strat-dot" style="background:#10b981;"></span>
-            <div>
-              <div style="font-weight:700; display:flex; align-items:center; gap:6px;">
-                <span>V12.1 全天候雙系統高周轉正式版 (V12.1-D)</span>
-                <span class="badge" style="background:rgba(16,185,129,0.18); color:#10b981; border:1px solid rgba(16,185,129,0.5); font-size:10px;">👑 V12.1 旗艦冠軍 (CAGR 70.1%)</span>
-              </div>
-              <div style="font-size:11px; color:var(--muted);">10年真實數據 5M 撮合冠軍：S1 16H 箱體反彈 ＋ S2 日線牛市恐慌反彈 ＋ 5M 原價限價 ＋ 高周轉階梯 (1.5R/2.8R/4.0R) ＋ 36h 時間止損 ＋ 避 ET 16-19 黑洞 ＋ CME ES 10:1 自動升級 (MDD 8.52%, Sharpe 4.52)</div>
-            </div>
-          </label>
-
-          <!-- V11.1 正式定版 -->
-          <label class="strat-item selected">
-            <input type="checkbox" name="strat" value="v11.1" checked onchange="onStrategyToggle(this)" style="margin-top:3px;" />
-            <span class="strat-dot" style="background:#3b82f6;"></span>
-            <div>
-              <div style="font-weight:700; display:flex; align-items:center; gap:6px;">
-                <span>V11.1 正式定版 — 16H 箱體＋5M 限價真複利版</span>
-                <span class="badge" style="background:rgba(59,130,246,0.18); color:#3b82f6; border:1px solid rgba(59,130,246,0.5); font-size:10px;">🚀 V11.1 冠軍定版 (CAGR 59.7%)</span>
-              </div>
-              <div style="font-size:11px; color:var(--muted);">10年 1H+5M 撮合驗證冠軍：純 16H 箱體反彈 (ADX&lt;=22, Box&gt;=2.5×ATR) + 1.2% 真複利 (封頂 60 口/滿 10 口轉 ES) + 5M 限價入場 + TP1 縮損至 -0.20R + 8%/12% 回撤減速閥 (MDD 7.79%, Sharpe 3.86)</div>
-            </div>
-          </label>
-
-          <!-- V10.0 旗艦雙引擎 100 輪演化終極版 -->
-          <label class="strat-item selected">
-            <input type="checkbox" name="strat" value="v10.0" checked onchange="onStrategyToggle(this)" style="margin-top:3px;" />
-            <span class="strat-dot" style="background:#f59e0b;"></span>
-            <div>
-              <div style="font-weight:700; display:flex; align-items:center; gap:6px;">
-                <span>V10.0 旗艦雙引擎 100 輪演化終極版</span>
-                <span class="badge" style="background:rgba(245,158,11,0.18); color:#f59e0b; border:1px solid rgba(245,158,11,0.5); font-size:10px;">🛡️ 100輪演化防守基準 (V10.0)</span>
-              </div>
-              <div style="font-size:11px; color:var(--muted);">10年真實數據 100 輪弱點定向演化冠軍：R1 趨勢過濾 (ADX&gt;=20) + 亞盤避空 + 開盤防秒斬 (MES 8.0/MNQ 32.0) + Runner 7.0R + 保本雙倍滑價 (+1.0 pt) + 6口硬封頂 (MDD 2.96%, Sharpe 3.04)</div>
-            </div>
-          </label>
-
-          <!-- 擴充進階演化版本 -->
-          <div style="font-size:10px; font-weight:700; color:#8b5cf6; margin:10px 0 4px 2px; text-transform:uppercase; letter-spacing:0.5px;">📈 歷史基準與對照版本</div>
-
-          <!-- V9.9 弱點優化終極冠軍版 -->
-          <label class="strat-item">
-            <input type="checkbox" name="strat" value="v9.9" onchange="onStrategyToggle(this)" style="margin-top:3px;" />
-            <span class="strat-dot" style="background:#8b5cf6;"></span>
-            <div>
-              <div style="font-weight:700; display:flex; align-items:center; gap:6px;">
-                <span>V9.9 弱點優化終極冠軍版</span>
-                <span class="badge" style="background:rgba(139,92,246,0.18); color:#8b5cf6; border:1px solid rgba(139,92,246,0.5); font-size:10px;">⚡ 50輪演化基準 (V9.9)</span>
-              </div>
-              <div style="font-size:11px; color:var(--muted);">50輪真實數據演化：年化 27.77% + 淨利 $317,228 + 夏普 3.03 + 回撤 8.23% (動態階梯擴口 + ADX趨勢濾網 + R2 1.25x放大 + 亞盤降噪)</div>
-            </div>
-          </label>
-
-          <!-- V10.0 階梯複利高回報演化版 -->
-          <label class="strat-item">
-            <input type="checkbox" name="strat" value="v10.0-compound" onchange="onStrategyToggle(this)" style="margin-top:3px;" />
-            <span class="strat-dot" style="background:#06b6d4;"></span>
-            <div>
-              <div style="font-weight:700; display:flex; align-items:center; gap:6px;">
-                <span>V10.0 階梯複利高回報演化版</span>
-                <span class="badge" style="background:rgba(6,182,212,0.15); color:#06b6d4; border:1px solid rgba(6,182,212,0.4); font-size:10px;">📈 複利演化 (+1,488%)</span>
-              </div>
-              <div style="font-size:11px; color:var(--muted);">V10.0 演化防守核心 + 淨值每增長 $10,000 自動解鎖 1 口 (上限 6 口)，10年累積回報 +1488%，CAGR 31.88%，夏普 3.16，MDD 9.19%</div>
-            </div>
-          </label>
-
-          <!-- V9.3 旗艦雙引擎實盤基準版 -->
-          <label class="strat-item">
-            <input type="checkbox" name="strat" value="v9.3" onchange="onStrategyToggle(this)" style="margin-top:3px;" />
-            <span class="strat-dot" style="background:#e11d48;"></span>
-            <div>
-              <div style="font-weight:700; display:flex; align-items:center; gap:6px;">
-                <span>V9.3 旗艦雙引擎整數自適應實盤基準版</span>
-                <span class="badge" style="background:rgba(225,29,72,0.15); color:#e11d48; border:1px solid rgba(225,29,72,0.4); font-size:10px;">📌 實盤歷史基準 (V9.3)</span>
-              </div>
-              <div style="font-size:11px; color:var(--muted);">全整數口三梯次拆單 + 美股黃金窗口調控 (22:30–04:00全額/其餘減半) + 連輸階梯風控 + 1H ADX&gt;30 強趨勢保護</div>
-            </div>
-          </label>
+        <div id="strategy-list" style="max-height:360px; overflow-y:auto; padding-right:4px;">
+          <div style="font-size:12px; color:var(--muted); padding:14px; text-align:center;">⏳ 正在載入策略清單...</div>
         </div>
+      </div>
 
-        <button class="btn-primary" style="width:100%; justify-content:center; padding:10px; font-size:13px; margin-top:6px;" onclick="runBacktest()">
+      <!-- 固定置底執行按鈕：隨時一鍵啟動回測免捲動 -->
+      <div class="sticky-run-bar">
+        <button class="btn-primary" style="width:100%; justify-content:center; padding:11px; font-size:13px;" onclick="runBacktest()">
           🚀 開始執行多策略回測
         </button>
       </div>
     </aside>
 
-    <!-- 右側主視覺區：K 線開平倉圖、淨值對比、績效矩陣、進階分析 -->
+    <!-- 右側主視覺區：分頁切換 + K 線開平倉圖、淨值對比、績效矩陣、進階分析 -->
     <main class="main-col">
+      <div class="view-tabs" id="main-view-tabs">
+        <span style="font-size:11px; color:var(--muted); font-weight:700; margin-right:4px;">視圖切換：</span>
+        <button type="button" class="view-tab-btn active" onclick="switchMainTab('overview', this)">📊 總覽與 1m 盲測</button>
+        <button type="button" class="view-tab-btn" onclick="switchMainTab('kline', this)">📈 K 線與進出場</button>
+        <button type="button" class="view-tab-btn" onclick="switchMainTab('quant', this)">🔬 量化矩陣與熱力圖</button>
+        <button type="button" class="view-tab-btn" onclick="switchMainTab('trades', this)">📋 交易明細</button>
+        <button type="button" class="view-tab-btn" onclick="switchMainTab('all', this)">🗂️ 全部展開</button>
+      </div>
+
       <!-- K 線圖與週期切換器 -->
-      <section class="card">
+      <section class="card" data-tab="kline">
         <div class="tf-bar">
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
             <span style="font-weight:800; font-size:14px;">📈 K 線檢視週期（策略核心寫死 1H 實盤執行）</span>
@@ -692,36 +807,39 @@
       </section>
 
       <!-- 多策略並排績效對比表 -->
-      <section class="card">
-        <div class="card-title">
+      <section class="card" data-tab="overview">
+        <div class="card-title" style="flex-wrap:wrap;">
           <span>🏆 多策略核心績效指標並排比較 (IBKR 實盤標準扣除佣金與滑價)</span>
-          <span id="elapsed-tag" style="font-size:11px; color:var(--muted);"></span>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <button type="button" id="btn-kpi-cols-toggle" class="pill" onclick="toggleKpiColumns()">🔎 展開完整 21 欄</button>
+            <span id="elapsed-tag" style="font-size:11px; color:var(--muted);"></span>
+          </div>
         </div>
         <div class="table-scroll">
-          <table id="kpi-compare-table">
+          <table id="kpi-compare-table" class="kpi-compact">
             <thead>
               <tr>
                 <th>策略名稱</th>
-                <th>初始資金</th>
+                <th class="kpi-extra">初始資金</th>
                 <th>最終淨值</th>
                 <th>總淨利 (報酬率)</th>
                 <th>年化 CAGR</th>
                 <th>最大回撤 (MDD)</th>
                 <th>Sharpe / Sortino</th>
                 <th>樣本外 OOS (30% 盲測)</th>
-                <th>防盲點 (碰撞 / 穿透)</th>
-                <th>CME 轉倉摩擦</th>
-                <th>Calmar / UPI</th>
-                <th>盈虧比 (Payoff)</th>
+                <th class="kpi-extra">防盲點 (碰撞 / 穿透)</th>
+                <th class="kpi-extra">CME 轉倉摩擦</th>
+                <th class="kpi-extra">Calmar / UPI</th>
+                <th class="kpi-extra">盈虧比 (Payoff)</th>
                 <th>獲利因子 (PF)</th>
                 <th>勝率 (總筆數)</th>
-                <th>單筆期望值 (評分)</th>
-                <th>日 VaR 95% (CVaR)</th>
-                <th>潰瘍指數 (Ulcer)</th>
-                <th>市場暴露 (持倉時數)</th>
-                <th>連勝 / 連虧</th>
-                <th>IB 總佣金</th>
-                <th>蒙地卡羅 95% MDD</th>
+                <th class="kpi-extra">單筆期望值 (評分)</th>
+                <th class="kpi-extra">日 VaR 95% (CVaR)</th>
+                <th class="kpi-extra">潰瘍指數 (Ulcer)</th>
+                <th class="kpi-extra">市場暴露 (持倉時數)</th>
+                <th class="kpi-extra">連勝 / 連虧</th>
+                <th class="kpi-extra">IB 總佣金</th>
+                <th class="kpi-extra">蒙地卡羅 95% MDD</th>
               </tr>
             </thead>
             <tbody id="kpi-compare-body"></tbody>
@@ -729,8 +847,17 @@
         </div>
       </section>
 
+      <!-- 1m 真實盲測 vs 前 8 年交叉對比摘要卡 -->
+      <section class="card" data-tab="overview" id="cv-card">
+        <div class="card-title" style="flex-wrap:wrap;">
+          <span>🧪 1m 真實樣本外盲測 vs 前 8 年回測可信度交叉對比</span>
+          <span id="cv-meta-badge" class="badge">載入中...</span>
+        </div>
+        <div id="cv-body" style="font-size:12px; color:var(--muted);">正在讀取 1m 交叉驗證報告...</div>
+      </section>
+
       <!-- 深度量化風控與結構指標矩陣 (Advanced Quant Metrics Matrix) -->
-      <section class="card">
+      <section class="card" data-tab="quant">
         <div class="card-title">
           <span>🔬 深度量化風控與結構指標矩陣 (Quantitative Risk & Structure Matrix)</span>
           <select id="quant-strat-select" onchange="renderQuantDeepDive(this.value)" style="width:auto;"></select>
@@ -739,7 +866,7 @@
       </section>
 
       <!-- 疊加淨值曲線 & 水下回撤對比圖 -->
-      <div class="grid-2">
+      <div class="grid-2" data-tab="overview">
         <section class="card">
           <div class="card-title">
             <span>💹 多策略資金淨值曲線對比 (Equity Curve)</span>
@@ -760,7 +887,7 @@
       </div>
 
       <!-- 進階分析：規則 1/2/3 歸因 + 蒙地卡羅壓力測試 + 時段表現 -->
-      <div class="grid-2">
+      <div class="grid-2" data-tab="quant">
         <section class="card">
           <div class="card-title">
             <span>🧠 規則 1/2/3 歸因拆解與交易時段分析</span>
@@ -806,7 +933,7 @@
       </div>
 
       <!-- 月度報酬熱力圖 -->
-      <section class="card">
+      <section class="card" data-tab="quant">
         <div class="card-title">
           <span>🗓️ 月度報酬率熱力圖 (Monthly Return Heatmap %)</span>
           <div style="display:flex; align-items:center; gap:8px;">
@@ -830,7 +957,7 @@
       </section>
 
       <!-- 逐筆交易明細表 (點擊任一列自動跳轉 K 線圖至該筆交易位置) -->
-      <section class="card">
+      <section class="card" data-tab="trades">
         <div class="card-title">
           <span>📋 歷史交易明細列表（點擊任一筆交易，上方 K 線圖將自動定位並放大該筆進出場位置）</span>
           <span id="trade-list-count" class="badge">0 筆</span>
@@ -1091,7 +1218,7 @@
                 <strong>${r.name}</strong>
               </div>
             </td>
-            <td>$${m.initial_capital.toLocaleString()}</td>
+            <td class="kpi-extra">$${m.initial_capital.toLocaleString()}</td>
             <td><strong>$${m.final_equity.toLocaleString()}</strong></td>
             <td class="${pnlCls}">${sign}$${m.net_profit.toLocaleString()} (${sign}${m.total_return_pct}%)</td>
             <td class="${m.cagr_pct >= 0 ? 'pos' : 'neg'}">${m.cagr_pct}%</td>
@@ -1102,25 +1229,25 @@
               <span style="font-size:10px; color:var(--muted);">(留存 ${oos.sharpe_retention_pct ?? '--'}%)</span><br>
               <span class="badge" style="font-size:9px; padding:1px 5px; color:${oosColor}; border-color:${oosColor};">${oosRating.split('·')[0].trim()}</span>
             </td>
-            <td>
+            <td class="kpi-extra">
               <span title="同柱碰撞按止損處理次數" style="color:var(--amber); font-weight:700;">${bs.collision_count ?? 0} 次碰撞</span><br>
               <span title="穿透1Tick成交筆數" style="color:var(--blue); font-size:10px;">${bs.penetration_fills ?? 0} 次穿透</span>
             </td>
-            <td>
+            <td class="kpi-extra">
               <span style="color:var(--muted); font-weight:600;">${bs.roll_count ?? 0} 次轉倉</span><br>
               <span class="neg" style="font-size:10px;">-$${(bs.roll_friction_cost_usd ?? 0).toFixed(2)}</span>
             </td>
-            <td><strong>${m.calmar_ratio}</strong> / <span style="color:#10b981;" title="Ulcer Performance Index (Martin Ratio)">${m.upi ?? '--'}</span></td>
-            <td><strong class="pos">${m.payoff_ratio ?? '--'}</strong> : 1</td>
+            <td class="kpi-extra"><strong>${m.calmar_ratio}</strong> / <span style="color:#10b981;" title="Ulcer Performance Index (Martin Ratio)">${m.upi ?? '--'}</span></td>
+            <td class="kpi-extra"><strong class="pos">${m.payoff_ratio ?? '--'}</strong> : 1</td>
             <td><strong>${m.profit_factor}</strong></td>
             <td>${m.win_rate_pct}% (${m.total_trades} 筆)</td>
-            <td class="${m.expectancy_usd >= 0 ? 'pos' : 'neg'}">$${m.expectancy_usd} <span style="font-size:10px; color:var(--muted);">(${m.expectancy_score ? m.expectancy_score + 'x' : '--'})</span></td>
-            <td class="neg">-${m.var_95_pct ?? '--'}% <span style="font-size:10px; color:var(--muted);">(-${m.cvar_95_pct ?? '--'}%)</span></td>
-            <td style="color:#e2e8f0;">${m.ulcer_index ?? '--'}</td>
-            <td>${m.market_exposure_pct ?? '--'}% <span style="font-size:10px; color:var(--muted);">(${m.avg_holding_hours ?? '--'}h)</span></td>
-            <td><span class="pos">${m.max_consecutive_wins ?? 0}W</span> / <span class="neg">${m.max_consecutive_losses ?? 0}L</span></td>
-            <td>$${m.total_commission_usd.toLocaleString()}</td>
-            <td class="neg">-${mc.p95_max_dd_pct || m.max_drawdown_pct}%</td>
+            <td class="kpi-extra ${m.expectancy_usd >= 0 ? 'pos' : 'neg'}">$${m.expectancy_usd} <span style="font-size:10px; color:var(--muted);">(${m.expectancy_score ? m.expectancy_score + 'x' : '--'})</span></td>
+            <td class="kpi-extra neg">-${m.var_95_pct ?? '--'}% <span style="font-size:10px; color:var(--muted);">(-${m.cvar_95_pct ?? '--'}%)</span></td>
+            <td class="kpi-extra" style="color:#e2e8f0;">${m.ulcer_index ?? '--'}</td>
+            <td class="kpi-extra">${m.market_exposure_pct ?? '--'}% <span style="font-size:10px; color:var(--muted);">(${m.avg_holding_hours ?? '--'}h)</span></td>
+            <td class="kpi-extra"><span class="pos">${m.max_consecutive_wins ?? 0}W</span> / <span class="neg">${m.max_consecutive_losses ?? 0}L</span></td>
+            <td class="kpi-extra">$${m.total_commission_usd.toLocaleString()}</td>
+            <td class="kpi-extra neg">-${mc.p95_max_dd_pct || m.max_drawdown_pct}%</td>
           </tr>
         `;
       }).join('');
@@ -1401,6 +1528,10 @@
       const m = markers.find(x => x.trade_id === tradeId);
       const candles = currentBacktestData.candles || [];
       if (m && candles.length > 0) {
+        if (currentMainTab !== 'all' && currentMainTab !== 'kline') {
+          const kBtn = document.querySelector('#main-view-tabs .view-tab-btn[onclick*="kline"]');
+          switchMainTab('kline', kBtn);
+        }
         const center = Math.floor((m.entry_bar_idx + m.exit_bar_idx) / 2);
         const halfSpan = Math.max(25, (m.exit_bar_idx - m.entry_bar_idx) + 20);
         viewStart = Math.max(0, center - halfSpan);
@@ -1864,9 +1995,10 @@
           box.innerHTML = '尚無本地快取 CSV（下載後自動存於 data/ibkr_cache/）';
           return;
         }
-        box.innerHTML = '<div style="color:#10b981; font-weight:700; margin-bottom:4px;">🟢 已在庫 10 年快取（回測自動優先使用）：</div>' + items.map(it =>
-          `<div style="margin-top:3px; color:#cbd5e1;">• <strong>${it.filename}</strong> (${it.bars.toLocaleString()} 根 · ${it.start.slice(0,10)} ~ ${it.end.slice(0,10)})</div>`
-        ).join('');
+        box.innerHTML = '<div style="color:#10b981; font-weight:700; margin-bottom:4px;">🟢 本地快取清單（自動驗證真實性）：</div>' + items.map(it => {
+          const badge = it.audit_ok ? '<span style="color:#10b981;">✓</span>' : '<span style="color:#f59e0b;">⚠</span>';
+          return `<div style="margin-top:3px; color:#cbd5e1;" title="${escapeHtml(it.audit_msg || '')}">${badge} <strong>${escapeHtml(it.filename)}</strong> (${it.bars.toLocaleString()} 根 · ${escapeHtml(it.start.slice(0,10))} ~ ${escapeHtml(it.end.slice(0,10))})</div>`;
+        }).join('');
       } catch (e) {}
     }
 
@@ -1946,11 +2078,467 @@
       }
     }
 
-    // 頁面載入後自動執行預設 3 策略回測
-    window.addEventListener('DOMContentLoaded', () => {
+    // -------------------------------------------------------------
+    // 動態策略管理 (自由新增 / 刪除 / 還原內建策略)
+    // -------------------------------------------------------------
+    let cachedStrategies = [];
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderStrategiesList(strategies, hiddenBuiltins, preserveSelectedIds = null) {
+      cachedStrategies = strategies || [];
+      const container = document.getElementById('strategy-list');
+      const restoreBtn = document.getElementById('btn-restore-strategies');
+      if (restoreBtn) {
+        restoreBtn.style.display = (hiddenBuiltins && hiddenBuiltins.length > 0) ? 'inline-block' : 'none';
+      }
+
+      if (!cachedStrategies.length) {
+        container.innerHTML = '<div style="font-size:12px; color:var(--muted); padding:16px; text-align:center;">目前沒有任何策略，請點擊右上角「➕ 新增策略」或「↺ 還原內建」。</div>';
+        document.getElementById('strat-count-badge').textContent = '已選 0/3';
+        return;
+      }
+
+      let selectedIds = preserveSelectedIds;
+      if (!selectedIds || selectedIds.length === 0) {
+        // 初次載入預設選取前 3 個策略
+        selectedIds = cachedStrategies.slice(0, 3).map(s => s.id);
+      } else {
+        // 確保僅保留仍存在的策略 ID
+        const validSet = new Set(cachedStrategies.map(s => s.id));
+        selectedIds = selectedIds.filter(id => validSet.has(id)).slice(0, 3);
+        if (selectedIds.length === 0) {
+          selectedIds = cachedStrategies.slice(0, 1).map(s => s.id);
+        }
+      }
+
+      const customItems = cachedStrategies.filter(s => s.is_custom);
+      const builtinItems = cachedStrategies.filter(s => !s.is_custom);
+
+      const renderCard = (s) => {
+        const isChecked = selectedIds.includes(s.id);
+        const col = escapeHtml(s.color || '#38bdf8');
+        const badgeText = escapeHtml(s.stage || (s.is_custom ? '✨ 自訂策略' : s.id));
+        return `
+          <label class="strat-item ${isChecked ? 'selected' : ''}" data-strat-id="${escapeHtml(s.id)}">
+            <input type="checkbox" name="strat" value="${escapeHtml(s.id)}" ${isChecked ? 'checked' : ''} onchange="onStrategyToggle(this)" style="margin-top:3px;" />
+            <span class="strat-dot" style="background:${col};"></span>
+            <div style="min-width:0; flex:1;">
+              <div style="font-weight:700; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <span>${escapeHtml(s.name)}</span>
+                <span class="badge" style="background:${col}22; color:${col}; border:1px solid ${col}66; font-size:10px;">${badgeText}</span>
+              </div>
+              <div style="font-size:11px; color:var(--muted); margin-top:2px;">${escapeHtml(s.description)}</div>
+            </div>
+            <button type="button" class="strat-del-btn" title="刪除此策略" onclick="deleteStrategyItem(event, '${escapeHtml(s.id)}', '${escapeHtml(s.name)}')">✕</button>
+          </label>
+        `;
+      };
+
+      let html = '';
+      if (customItems.length > 0) {
+        html += `<div style="font-size:10px; font-weight:700; color:#ec4899; margin:4px 0 4px 2px; text-transform:uppercase; letter-spacing:0.5px;">✨ 自訂研發策略 (${customItems.length})</div>`;
+        html += customItems.map(renderCard).join('');
+      }
+      if (builtinItems.length > 0) {
+        html += `<div style="font-size:10px; font-weight:700; color:#10b981; margin:${customItems.length ? '10px' : '4px'} 0 4px 2px; text-transform:uppercase; letter-spacing:0.5px;">👑 系統核心量化策略 (${builtinItems.length})</div>`;
+        html += builtinItems.map(renderCard).join('');
+      }
+
+      container.innerHTML = html;
+      const checkedCount = document.querySelectorAll('input[name="strat"]:checked').length;
+      document.getElementById('strat-count-badge').textContent = `已選 ${checkedCount}/3`;
+    }
+
+    async function loadStrategiesList(preserveSelected = null) {
+      try {
+        const resp = await fetch('/api/strategies');
+        const data = await resp.json();
+        if (data.status === 'ok') {
+          renderStrategiesList(data.strategies, data.hidden_builtins || [], preserveSelected);
+        } else {
+          showToast(`⚠️ 載入策略清單失敗: ${data.message}`, true);
+        }
+      } catch (e) {
+        showToast(`❌ 無法讀取策略清單: ${e.message}`, true);
+      }
+    }
+
+    async function deleteStrategyItem(evt, stratId, stratName) {
+      evt.preventDefault();
+      evt.stopPropagation();
+      if (cachedStrategies.length <= 1) {
+        showToast('⚠️ 至少須保留 1 個策略以便執行回測！', true);
+        return;
+      }
+      if (!confirm(`確定要刪除策略「${stratName}」嗎？\n（系統內建策略日後可透過「↺ 還原內建」恢復，自訂策略將永久移除）`)) {
+        return;
+      }
+      const prevSelected = Array.from(document.querySelectorAll('input[name="strat"]:checked'))
+        .map(el => el.value)
+        .filter(id => id !== stratId);
+      try {
+        const resp = await fetch('/api/strategies/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: stratId })
+        });
+        const data = await resp.json();
+        if (data.status === 'ok') {
+          renderStrategiesList(data.strategies, data.hidden_builtins || [], prevSelected);
+          showToast(`🗑️ 已刪除策略：${stratName}`);
+        } else {
+          showToast(`⚠️ 刪除失敗: ${data.message}`, true);
+        }
+      } catch (e) {
+        showToast(`❌ 刪除異常: ${e.message}`, true);
+      }
+    }
+
+    async function restoreBuiltinStrategies() {
+      const prevSelected = Array.from(document.querySelectorAll('input[name="strat"]:checked')).map(el => el.value);
+      try {
+        const resp = await fetch('/api/strategies/restore', { method: 'POST' });
+        const data = await resp.json();
+        if (data.status === 'ok') {
+          renderStrategiesList(data.strategies, data.hidden_builtins || [], prevSelected);
+          showToast(`↺ 已還原系統內建策略！`);
+        } else {
+          showToast(`⚠️ 還原失敗: ${data.message}`, true);
+        }
+      } catch (e) {
+        showToast(`❌ 還原異常: ${e.message}`, true);
+      }
+    }
+
+    function openAddStrategyModal() {
+      document.getElementById('add-strat-modal').classList.add('open');
+    }
+
+    function closeAddStrategyModal() {
+      document.getElementById('add-strat-modal').classList.remove('open');
+    }
+
+    function applyStrategyPreset(preset) {
+      if (preset === 'v12.1') {
+        document.getElementById('new-strat-tpl').value = 'S1_S2_DUAL';
+        document.getElementById('new-strat-trend').value = '4H_LOCK';
+        document.getElementById('new-strat-tp1').value = '1.5';
+        document.getElementById('new-strat-tp2').value = '2.8';
+        document.getElementById('new-strat-runner').value = '4.0';
+        document.getElementById('new-strat-sl').value = '1.2';
+        document.getElementById('new-strat-risk').value = '1.0';
+        document.getElementById('new-strat-cap').value = '60';
+        document.getElementById('new-strat-hold').value = '36';
+        document.getElementById('new-strat-tp1red').value = '0.20';
+        document.getElementById('new-strat-adx').value = '22';
+        document.getElementById('new-strat-boxw').value = '2.5';
+        document.getElementById('new-strat-asia').checked = true;
+        document.getElementById('new-strat-blackout').checked = true;
+        document.getElementById('new-strat-esup').checked = true;
+      } else if (preset === 'v11.1') {
+        document.getElementById('new-strat-tpl').value = 'S1_BOX';
+        document.getElementById('new-strat-trend').value = '4H_LOCK';
+        document.getElementById('new-strat-tp1').value = '1.5';
+        document.getElementById('new-strat-tp2').value = '3.0';
+        document.getElementById('new-strat-runner').value = '5.5';
+        document.getElementById('new-strat-sl').value = '1.2';
+        document.getElementById('new-strat-risk').value = '1.2';
+        document.getElementById('new-strat-cap').value = '60';
+        document.getElementById('new-strat-hold').value = '36';
+        document.getElementById('new-strat-tp1red').value = '0.20';
+        document.getElementById('new-strat-adx').value = '22';
+        document.getElementById('new-strat-boxw').value = '2.5';
+        document.getElementById('new-strat-asia').checked = true;
+        document.getElementById('new-strat-blackout').checked = false;
+        document.getElementById('new-strat-esup').checked = true;
+      } else if (preset === 'r1_r2') {
+        document.getElementById('new-strat-tpl').value = 'R1_R2_HYBRID';
+        document.getElementById('new-strat-trend').value = '4H_LOCK';
+        document.getElementById('new-strat-tp1').value = '1.6';
+        document.getElementById('new-strat-tp2').value = '3.2';
+        document.getElementById('new-strat-runner').value = '7.0';
+        document.getElementById('new-strat-sl').value = '0.85';
+        document.getElementById('new-strat-risk').value = '1.0';
+        document.getElementById('new-strat-cap').value = '12';
+        document.getElementById('new-strat-hold').value = '36';
+        document.getElementById('new-strat-tp1red').value = '0.0';
+        document.getElementById('new-strat-adx').value = '25';
+        document.getElementById('new-strat-boxw').value = '2.8';
+        document.getElementById('new-strat-asia').checked = true;
+        document.getElementById('new-strat-blackout').checked = false;
+        document.getElementById('new-strat-esup').checked = true;
+      }
+    }
+
+    async function submitNewStrategy(evt) {
+      evt.preventDefault();
+      const name = document.getElementById('new-strat-name').value.trim();
+      if (!name) {
+        showToast('⚠️ 請輸入策略名稱', true);
+        return;
+      }
+
+      const payload = {
+        name,
+        id: document.getElementById('new-strat-id').value.trim(),
+        base_template: document.getElementById('new-strat-tpl').value,
+        trend_mode: document.getElementById('new-strat-trend').value,
+        color: document.getElementById('new-strat-color').value,
+        tp1_r: parseFloat(document.getElementById('new-strat-tp1').value || '1.5'),
+        tp2_r: parseFloat(document.getElementById('new-strat-tp2').value || '2.8'),
+        runner_r: parseFloat(document.getElementById('new-strat-runner').value || '4.0'),
+        sl_atr: parseFloat(document.getElementById('new-strat-sl').value || '1.2'),
+        risk_pct_per_trade: parseFloat(document.getElementById('new-strat-risk').value || '1.0') / 100.0,
+        max_micro_contracts_cap: parseInt(document.getElementById('new-strat-cap').value || '60', 10),
+        max_hold_hours: parseFloat(document.getElementById('new-strat-hold').value || '36'),
+        tp1_reduce_sl_r: parseFloat(document.getElementById('new-strat-tp1red').value || '0.2'),
+        r2_max_adx_filter: parseFloat(document.getElementById('new-strat-adx').value || '22'),
+        min_box_width_atr: parseFloat(document.getElementById('new-strat-boxw').value || '2.5'),
+        skip_asia_short: document.getElementById('new-strat-asia').checked,
+        skip_et_blackout: document.getElementById('new-strat-blackout').checked,
+        auto_upgrade_to_full_contract: document.getElementById('new-strat-esup').checked,
+        description: document.getElementById('new-strat-desc').value.trim()
+      };
+
+      const prevSelected = Array.from(document.querySelectorAll('input[name="strat"]:checked')).map(el => el.value);
+      try {
+        const resp = await fetch('/api/strategies/add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await resp.json();
+        if (data.status === 'ok') {
+          const addedId = data.added.id;
+          const nextSelected = [addedId, ...prevSelected.filter(x => x !== addedId)].slice(0, 3);
+          renderStrategiesList(data.strategies, data.hidden_builtins || [], nextSelected);
+          closeAddStrategyModal();
+          document.getElementById('new-strat-name').value = '';
+          document.getElementById('new-strat-id').value = '';
+          document.getElementById('new-strat-desc').value = '';
+          showToast(`✅ 已成功新增策略「${data.added.name}」並自動勾選！`);
+        } else {
+          showToast(`⚠️ 新增失敗: ${data.message}`, true);
+        }
+      } catch (e) {
+        showToast(`❌ 新增異常: ${e.message}`, true);
+      }
+    }
+
+    let currentMainTab = 'overview';
+
+    function switchMainTab(tab, btnEl) {
+      currentMainTab = tab;
+      document.querySelectorAll('#main-view-tabs .view-tab-btn').forEach(b => b.classList.remove('active'));
+      if (btnEl) btnEl.classList.add('active');
+      document.querySelectorAll('main.main-col [data-tab]').forEach(el => {
+        const target = el.getAttribute('data-tab');
+        el.classList.toggle('tab-hidden', tab !== 'all' && target !== tab);
+      });
+      if (currentBacktestData) {
+        if (tab === 'all' || tab === 'kline') drawKlineChart();
+        if (tab === 'all' || tab === 'overview') drawEquityAndDDCharts();
+      }
+    }
+
+    function toggleKpiColumns() {
+      const tbl = document.getElementById('kpi-compare-table');
+      const btn = document.getElementById('btn-kpi-cols-toggle');
+      if (!tbl || !btn) return;
+      const isCompact = tbl.classList.toggle('kpi-compact');
+      btn.textContent = isCompact ? '🔎 展開完整 21 欄' : '📌 收合至重點 8 欄';
+    }
+
+    async function loadCrossValidation() {
+      const body = document.getElementById('cv-body');
+      const badge = document.getElementById('cv-meta-badge');
+      if (!body) return;
+      try {
+        const resp = await fetch('/api/backtest/cross-validation');
+        const data = await resp.json();
+        if (data.status !== 'ok' || !data.strategies) {
+          if (badge) badge.textContent = '尚未執行';
+          body.innerHTML = '請先執行 <code>./.venv/bin/python backtest/cross_validate_1m_vs_8y.py</code> 產生 1m 盲測交叉對比報告。';
+          return;
+        }
+        const w8 = data.windows?.prior_8y || {};
+        const w1 = data.windows?.real_1m_blind_panama || {};
+        if (badge) badge.textContent = `1m 盲測 ${w1.period || ''} (${w1.bars_1m?.toLocaleString() || '--'} 根)`;
+        const rows = Object.entries(data.strategies).map(([sid, s]) => {
+          const p8 = s.prior_8y || {};
+          const b2 = s.real_1m_panama || {};
+          const cv = s.cross_validation || {};
+          return `
+            <tr>
+              <td><strong>${escapeHtml(sid.toUpperCase())}</strong></td>
+              <td>${p8.trades ?? '--'} 筆</td>
+              <td class="${(p8.cagr_pct || 0) >= 0 ? 'pos' : 'neg'}">${p8.cagr_pct ?? '--'}%</td>
+              <td>${p8.sharpe ?? '--'}</td>
+              <td>${p8.win_rate_pct ?? '--'}%</td>
+              <td>${b2.trades ?? '--'} 筆</td>
+              <td class="${(b2.cagr_pct || 0) >= 0 ? 'pos' : 'neg'}">${b2.cagr_pct ?? '--'}%</td>
+              <td class="neg">-${b2.max_dd_pct ?? '--'}%</td>
+              <td><strong>${b2.sharpe ?? '--'}</strong></td>
+              <td>${b2.win_rate_pct ?? '--'}%</td>
+              <td>${escapeHtml(cv.credibility || '--')}</td>
+            </tr>
+          `;
+        }).join('');
+        body.innerHTML = `
+          <div style="margin-bottom:8px; font-size:11px; color:var(--muted);">
+            前 8 年 (${escapeHtml(w8.period || '')}) 受早期 1D 均分合成 1H 影響；近 2 年 (${escapeHtml(w1.period || '')}) 採用清洗後真實 IBKR 1m 同源重採樣與逐分撮合。
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>策略</th>
+                  <th>前8年筆數</th>
+                  <th>前8年 CAGR</th>
+                  <th>前8年 Sharpe</th>
+                  <th>前8年勝率</th>
+                  <th>1m盲測筆數</th>
+                  <th>1m盲測 CAGR</th>
+                  <th>1m盲測 MDD</th>
+                  <th>1m盲測 Sharpe</th>
+                  <th>1m盲測勝率</th>
+                  <th>可信度結論</th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>
+        `;
+      } catch (e) {
+        if (badge) badge.textContent = '讀取失敗';
+      }
+    }
+
+    // 頁面載入後先取得動態策略清單，再自動執行回測
+    window.addEventListener('DOMContentLoaded', async () => {
+      switchMainTab('overview', document.querySelector('#main-view-tabs .view-tab-btn'));
       refreshIBKRCacheList();
+      loadCrossValidation();
+      await loadStrategiesList();
       runBacktest();
     });
   </script>
+
+  <!-- 新增自訂量化策略 Modal -->
+  <div id="add-strat-modal" class="modal-overlay" onclick="if(event.target===this) closeAddStrategyModal()">
+    <div class="modal-box">
+      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #1e293b; padding-bottom:10px;">
+        <div style="font-size:15px; font-weight:800; color:#f8fafc;">✨ 新增自訂量化策略</div>
+        <button type="button" onclick="closeAddStrategyModal()" style="background:none; border:none; color:#94a3b8; font-size:18px; cursor:pointer;">✕</button>
+      </div>
+
+      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; align-items:center;">
+        <span style="font-size:11px; color:var(--muted);">快速套用範本：</span>
+        <button type="button" class="pill" onclick="applyStrategyPreset('v12.1')">👑 複製 V12.1 雙系統</button>
+        <button type="button" class="pill" onclick="applyStrategyPreset('v11.1')">🚀 複製 V11.1 箱體版</button>
+        <button type="button" class="pill" onclick="applyStrategyPreset('r1_r2')">🛡️ 複製 R1+R2 經典</button>
+      </div>
+
+      <form onsubmit="submitNewStrategy(event)" style="margin-top:10px;">
+        <div class="modal-grid">
+          <div class="modal-field">
+            <label>策略名稱 *</label>
+            <input id="new-strat-name" type="text" placeholder="例如：V12.1 高頻激進微調版" required />
+          </div>
+          <div class="modal-field">
+            <label>策略代號 ID（留空自動生成）</label>
+            <input id="new-strat-id" type="text" placeholder="例如：custom_v12_agg" />
+          </div>
+          <div class="modal-field">
+            <label>核心進場引擎模板</label>
+            <select id="new-strat-tpl">
+              <option value="S1_S2_DUAL">雙系統 (S1 16H箱體 + S2 牛市恐慌)</option>
+              <option value="S1_BOX">純箱體反彈 (16H Box Reversal)</option>
+              <option value="R1_R2_HYBRID">經典雙引擎 (R1 浪3順勢 + R2 箱體)</option>
+              <option value="R1_TREND">純趨勢跟隨 (R1 浪3回踩)</option>
+              <option value="R2_BOX">純經典箱體 (R2 Range Bounce)</option>
+            </select>
+          </div>
+          <div class="modal-field">
+            <label>宏觀趨勢濾網</label>
+            <select id="new-strat-trend">
+              <option value="4H_LOCK">4H EMA20/50/200 鎖定</option>
+              <option value="1D_REGIME">1D 日線 EMA50 牛熊切換</option>
+              <option value="HYBRID_4H_1D">4H + 1D 雙重共振</option>
+              <option value="1H_VWAP">1H VWAP 順勢</option>
+            </select>
+          </div>
+          <div class="modal-field">
+            <label>單筆風險比例 (%)</label>
+            <input id="new-strat-risk" type="number" step="0.1" min="0.1" max="10" value="1.0" />
+          </div>
+          <div class="modal-field">
+            <label>微合約最大口數封頂</label>
+            <input id="new-strat-cap" type="number" min="1" max="200" value="60" />
+          </div>
+          <div class="modal-field">
+            <label>TP1 倍數 (R) / TP2 倍數 (R)</label>
+            <div style="display:flex; gap:6px;">
+              <input id="new-strat-tp1" type="number" step="0.1" value="1.5" title="TP1 R" />
+              <input id="new-strat-tp2" type="number" step="0.1" value="2.8" title="TP2 R" />
+            </div>
+          </div>
+          <div class="modal-field">
+            <label>Runner 倍數 (R) / 止損 ATR 倍數</label>
+            <div style="display:flex; gap:6px;">
+              <input id="new-strat-runner" type="number" step="0.1" value="4.0" title="Runner R" />
+              <input id="new-strat-sl" type="number" step="0.05" value="1.2" title="SL ATR" />
+            </div>
+          </div>
+          <div class="modal-field">
+            <label>TP1 後縮損 (R) / 時間止損 (小時, 0=無)</label>
+            <div style="display:flex; gap:6px;">
+              <input id="new-strat-tp1red" type="number" step="0.05" value="0.20" title="TP1 縮損 R" />
+              <input id="new-strat-hold" type="number" step="1" min="0" value="36" title="最大持倉小時" />
+            </div>
+          </div>
+          <div class="modal-field">
+            <label>箱體 ADX 上限 / 最小寬度 (ATR)</label>
+            <div style="display:flex; gap:6px;">
+              <input id="new-strat-adx" type="number" step="1" value="22" title="ADX 上限" />
+              <input id="new-strat-boxw" type="number" step="0.1" value="2.5" title="最小箱體寬度 ATR" />
+            </div>
+          </div>
+          <div class="modal-field">
+            <label>圖表曲線顏色</label>
+            <input id="new-strat-color" type="color" value="#ec4899" style="height:33px; padding:2px;" />
+          </div>
+          <div class="modal-field">
+            <label>策略備註說明（選填）</label>
+            <input id="new-strat-desc" type="text" placeholder="留空將自動依參數摘要生成" />
+          </div>
+        </div>
+
+        <div style="display:flex; gap:14px; flex-wrap:wrap; margin-top:12px; font-size:12px; color:#cbd5e1;">
+          <label style="display:flex; align-items:center; gap:5px; cursor:pointer;">
+            <input id="new-strat-asia" type="checkbox" checked /> 亞盤禁止做空
+          </label>
+          <label style="display:flex; align-items:center; gap:5px; cursor:pointer;">
+            <input id="new-strat-blackout" type="checkbox" checked /> 避開美東 16-19 黑洞
+          </label>
+          <label style="display:flex; align-items:center; gap:5px; cursor:pointer;">
+            <input id="new-strat-esup" type="checkbox" checked /> 滿 10 口 MES 自動轉 ES 省佣金
+          </label>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px; border-top:1px solid #1e293b; padding-top:12px;">
+          <button type="button" class="pill" onclick="closeAddStrategyModal()" style="padding:7px 14px;">取消</button>
+          <button type="submit" class="btn-primary" style="padding:7px 18px;">✅ 儲存並加入比較清單</button>
+        </div>
+      </form>
+    </div>
+  </div>
 </body>
 </html>

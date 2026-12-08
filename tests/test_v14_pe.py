@@ -14,6 +14,7 @@ if "ib_insync" not in sys.modules:
         _stub.IB = MagicMock
         _stub.Contract = MagicMock
         _stub.Future = MagicMock
+        _stub.LimitOrder = MagicMock
         _stub.MarketOrder = MagicMock
         _stub.StopOrder = MagicMock
         sys.modules["ib_insync"] = _stub

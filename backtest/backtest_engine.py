@@ -20,12 +20,13 @@ IBKR 本地量化回測實驗室核心引擎 (支援最長 10 年、最多 3 策
 
 import os
 import sys
+import html as html_lib
 import json
 import time
 import subprocess
 import re
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, List, Optional, Tuple
 
 import numpy as np
@@ -332,6 +333,34 @@ REPORTS_DIR = os.path.join(CURRENT_DIR, "reports", "backtests")
 os.makedirs(REPORTS_DIR, exist_ok=True)
 
 STRATEGY_CATALOG = {
+    "v14.0": {
+        "id": "v14.0",
+        "name": "V14.0_O — S1箱體＋S3乖離回歸＋PE-A漸進風險旗艦版",
+        "color": "#a855f7",
+        "stage": "🚀 V14.0_O 實盤 (PE-A 漸進風險 0.35x/0.65x/1.00x ＋ 6h時限)",
+        "description": "最新 V14 引擎：S1 16H箱體反彈 ＋ S3 均值回歸 (自相關 AC<=-0.01 + 日線牛熊過濾) ＋ PE-A 三階漸進曝險風控 (0.35x -> 0.65x -> 1.00x) ＋ TP 1.4/2.4/3.5R ＋ 6h 時間止損 ＋ 避 ET 16-20 黑洞"
+    },
+    "v14_0": {
+        "id": "v14.0",
+        "name": "V14.0_O — S1箱體＋S3乖離回歸＋PE-A漸進風險旗艦版",
+        "color": "#a855f7",
+        "stage": "🚀 V14.0_O 實盤 (PE-A 漸進風險 0.35x/0.65x/1.00x ＋ 6h時限)",
+        "description": "最新 V14 引擎：S1 16H箱體反彈 ＋ S3 均值回歸 (自相關 AC<=-0.01 + 日線牛熊過濾) ＋ PE-A 三階漸進曝險風控 (0.35x -> 0.65x -> 1.00x) ＋ TP 1.4/2.4/3.5R ＋ 6h 時間止損 ＋ 避 ET 16-20 黑洞"
+    },
+    "v13.0": {
+        "id": "v13.0",
+        "name": "V13.0 正式定版 — 三引擎優先權調度 (S2>S1>S3-F) 單倉旗艦版",
+        "color": "#06b6d4",
+        "stage": "👑 V13.0 正式定版 (三引擎 S2+S1+S3-F ＋ 60口硬鎖 ＋ CAGR 72.5%)",
+        "description": "10年 5M 實證：V12.1 雙系統 ＋ 新增 S3-F (高 ADX>22 趨勢衰竭與乖離回歸) 填補高波動空窗 ＋ 1.5/2.8/4.0R ＋ 36h 時間止損 ＋ 避 ET 16-19 黑洞 (CAGR 72.46%, MDD 7.45%, Sharpe 4.35)"
+    },
+    "v13_0": {
+        "id": "v13.0",
+        "name": "V13.0 正式定版 — 三引擎優先權調度 (S2>S1>S3-F) 單倉旗艦版",
+        "color": "#06b6d4",
+        "stage": "👑 V13.0 正式定版 (三引擎 S2+S1+S3-F ＋ 60口硬鎖 ＋ CAGR 72.5%)",
+        "description": "10年 5M 實證：V12.1 雙系統 ＋ 新增 S3-F (高 ADX>22 趨勢衰竭與乖離回歸) 填補高波動空窗 ＋ 1.5/2.8/4.0R ＋ 36h 時間止損 ＋ 避 ET 16-19 黑洞 (CAGR 72.46%, MDD 7.45%, Sharpe 4.35)"
+    },
     "v12.1": {
         "id": "v12.1",
         "name": "V12.1 全天候雙系統高周轉正式版 (V12.1-D 旗艦冠軍)",
@@ -462,7 +491,10 @@ def _add_indicators(df: pd.DataFrame, tick: float = 0.25) -> pd.DataFrame:
     plus_di = 100.0 * pd.Series(plus_dm, index=df.index).ewm(alpha=1.0 / 14.0, adjust=False).mean() / atr_smooth
     minus_di = 100.0 * pd.Series(minus_dm, index=df.index).ewm(alpha=1.0 / 14.0, adjust=False).mean() / atr_smooth
     dx = 100.0 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, 1e-8)
+    df["pdi"] = plus_di.fillna(20.0)
+    df["mdi"] = minus_di.fillna(20.0)
     df["adx"] = dx.ewm(alpha=1.0 / 14.0, adjust=False).mean().fillna(20.0)
+    df["adx_prev"] = df["adx"].shift(1).fillna(20.0)
 
     # CME Globex 交易日自美東 18:00 開盤起算 (位移 +6 小時歸屬同一 CME 交易日)
     tp = (high + low + close) / 3.0
@@ -490,6 +522,10 @@ def _add_indicators(df: pd.DataFrame, tick: float = 0.25) -> pd.DataFrame:
     rs = avg_gain / avg_loss.replace(0, 1e-8)
     df["rsi2"] = 100.0 - (100.0 / (1.0 + rs))
     df["rsi2_prev"] = df["rsi2"].shift(1).fillna(50.0)
+
+    # 報酬 1 階自相關係數 (供 V14 均值回歸門檻使用，純因果滾動)
+    ret_s = close.pct_change().fillna(0.0)
+    df["ret_ac"] = ret_s.rolling(20, min_periods=10).corr(ret_s.shift(1)).fillna(-0.05)
     return df
 
 
@@ -1236,6 +1272,365 @@ def simulate_trade_exit_v9_3(
     return exit_idx, raw_exit_price, exit_reason, realized_points
 
 
+def _load_intraday_microstructure(
+    symbol: str,
+    start_dt: pd.Timestamp,
+    end_dt: pd.Timestamp
+) -> Optional[Dict[str, Any]]:
+    """
+    載入本地真實細週期微結構 K 線 (支援 1m + 5m 雙層無縫接軌) 用於 0 預視內部路徑精準撮合。
+    - 有 1m 覆蓋的區間優先以 1 分鐘逐分鐘回放
+    - 超出 1m 涵蓋範圍的更早期歷史，自動無縫改用 5m 撮合
+    """
+    clean_sym = symbol.replace("CME_", "").upper()
+    sym_macro = "ES" if clean_sym in ("MES", "ES") else ("NQ" if clean_sym in ("MNQ", "NQ") else clean_sym)
+    try:
+        from ibkr_history_downloader import get_cache_path, audit_cache_integrity
+    except ImportError:
+        get_cache_path = lambda s, tf: os.path.join(CURRENT_DIR, "data", "ibkr_cache", f"{s}_{tf}.csv")
+        audit_cache_integrity = lambda df_x, tf_x: (True, "")
+
+    layers = []
+    for tf_cand in ("1m", "5m"):
+        p = get_cache_path(sym_macro, tf_cand)
+        if not os.path.exists(p):
+            continue
+        try:
+            df_m = pd.read_csv(p, index_col=0, parse_dates=True).sort_index()
+            if df_m.index.name != "datetime":
+                df_m.index.name = "datetime"
+            df_m = df_m[~df_m.index.duplicated(keep="last")]
+            is_ok, _ = audit_cache_integrity(df_m, tf_cand)
+            if not is_ok or len(df_m) < 100:
+                continue
+            sub = df_m[(df_m.index >= start_dt) & (df_m.index <= end_dt + timedelta(days=2))]
+            if len(sub) < 50:
+                continue
+            ts_sec = pd.DatetimeIndex(sub.index).as_unit("s").asi8
+            layers.append({
+                "tf": tf_cand,
+                "ts_sec": ts_sec,
+                "opens": sub["open"].to_numpy(dtype=np.float64),
+                "highs": sub["high"].to_numpy(dtype=np.float64),
+                "lows": sub["low"].to_numpy(dtype=np.float64),
+                "closes": sub["close"].to_numpy(dtype=np.float64),
+                "bar_count": len(sub),
+                "start_ts_sec": int(ts_sec[0]),
+                "end_ts_sec": int(ts_sec[-1]),
+            })
+        except Exception:
+            continue
+
+    if not layers:
+        return None
+    primary = layers[0]
+    return {
+        "tf": "+".join(l["tf"].upper() for l in layers),
+        "bar_count": sum(l["bar_count"] for l in layers),
+        "layers": layers,
+        **primary,
+    }
+
+
+def _simulate_trade_exit_intraday(
+    sig_close_sec: int,
+    h1_timestamps_sec: np.ndarray,
+    h1_i: int,
+    h1_n: int,
+    micro: Dict[str, Any],
+    direction: str,
+    entry_price: float,
+    sl_price: float,
+    tp1_price: float,
+    tp2_price: float,
+    runner_target: float,
+    total_lots: int,
+    split_lots: Tuple[int, int, int],
+    slippage_points: float = 0.25,
+    trailing_runner: bool = True,
+    strict_realistic_mode: bool = True,
+    be_buffer: float = 0.25,
+    tick_size: float = 0.25,
+    limit_penetration_fill: bool = True,
+    current_equity: float = 30000.0,
+    margin_per_contract: float = 2400.0,
+    point_mult: float = 5.0,
+    check_margin_liquidation: bool = True,
+    trade_meta: Optional[Dict[str, Any]] = None,
+    tp1_reduce_r: float = 0.0,
+    sl_dist: float = 0.0,
+    max_hold_bars: int = 36
+) -> Optional[Tuple[int, float, str, float, int]]:
+    """
+    0 預視細週期 (1m/5m) 真實逐根微結構撮合核心：
+    - 嚴格從 1H 訊號收盤時間 (sig_close_ns) 之後的第一根細週期 K 棒開始模擬，絕不偷看訊號當根 1H 的過去路徑。
+    - 逐分鐘/逐 5 分鐘精準判斷觸價順序與保證金強平線。
+    - 若該時段無對應細週期 K 棒覆蓋，回傳 None 由上層安全退回 1H 保守撮合。
+    """
+    m_ts = micro["ts_sec"]
+    layer_start = int(micro.get("start_ts_sec", int(m_ts[0])))
+    layer_end = int(micro.get("end_ts_sec", int(m_ts[-1])))
+    if sig_close_sec < layer_start or sig_close_sec > layer_end:
+        return None
+    start_k = int(np.searchsorted(m_ts, sig_close_sec, side="left"))
+    if start_k >= len(m_ts):
+        return None
+    # 允許週末/假日休市跨度 (<= 72 小時)，僅在超過 3 天數據斷層時退回 1H
+    if int(m_ts[start_k]) - sig_close_sec > 259200:
+        return None
+    # 防錯位護欄：若 1m 首根開盤價與 1H 進場價落差過大 (例如早期未對齊區段)，安全退回 1H 避免虛假觸價
+    first_micro_open = float(micro["opens"][start_k]) if "opens" in micro else float(micro["closes"][start_k])
+    if abs(first_micro_open - entry_price) > max(15.0, entry_price * 0.005):
+        return None
+
+    m_highs = micro["highs"]
+    m_lows = micro["lows"]
+    m_closes = micro["closes"]
+    end_sec = sig_close_sec + int(max_hold_bars) * 3600
+    end_k = int(np.searchsorted(m_ts, end_sec, side="right")) - 1
+    if end_k < start_k:
+        return None
+    end_k = min(end_k, len(m_ts) - 1)
+
+    tp1_hit = False
+    tp2_hit = False
+    sign = 1.0 if direction == "LONG" else -1.0
+    exit_k = end_k
+    raw_exit_price = float(m_closes[end_k])
+    exit_reason = "36小時時間止損 (36h Time Exit)" if max_hold_bars == 36 else "波段收盤平倉"
+    realized_points = 0.0
+    slip_applied_lots = 0
+
+    if strict_realistic_mode and limit_penetration_fill:
+        tp1_req = _round_tick(tp1_price + tick_size, tick=tick_size) if direction == "LONG" else _round_tick(tp1_price - tick_size, tick=tick_size)
+        tp2_req = _round_tick(tp2_price + tick_size, tick=tick_size) if direction == "LONG" else _round_tick(tp2_price - tick_size, tick=tick_size)
+        runner_req = _round_tick(runner_target + tick_size, tick=tick_size) if direction == "LONG" else _round_tick(runner_target - tick_size, tick=tick_size)
+    else:
+        tp1_req = tp1_price
+        tp2_req = tp2_price
+        runner_req = runner_target
+
+    for k in range(start_k, end_k + 1):
+        hk = float(m_highs[k])
+        lk = float(m_lows[k])
+        ck = float(m_closes[k])
+
+        if check_margin_liquidation and strict_realistic_mode:
+            worst_bar_price = lk if direction == "LONG" else hk
+            worst_floating_equity = current_equity + (worst_bar_price - entry_price) * total_lots * point_mult * sign
+            req_maintenance_margin = total_lots * margin_per_contract
+            if worst_floating_equity <= max(1000.0, req_maintenance_margin * 0.50):
+                exit_k = k
+                raw_exit_price = _round_tick(worst_bar_price - sign * slippage_points, tick=tick_size)
+                realized_points = compute_integer_realized_points(
+                    total_lots, split_lots, entry_price, tp1_price, tp2_price,
+                    raw_exit_price, direction, tp1_hit, tp2_hit
+                )
+                exit_reason = "🚨 維持保證金不足強制爆倉 (Margin Liquidation)"
+                slip_applied_lots = total_lots
+                if trade_meta is not None:
+                    trade_meta["margin_liquidation"] = True
+                break
+
+        if direction == "LONG":
+            if tp2_hit:
+                cur_sl = entry_price + be_buffer
+                if trailing_runner:
+                    cur_sl = max(cur_sl, _round_tick(tp1_price + (ck - tp2_price) * 0.5, tick=tick_size))
+            elif tp1_hit:
+                if tp1_reduce_r > 0.0 and sl_dist > 0.0:
+                    cur_sl = entry_price - (tp1_reduce_r * sl_dist)
+                else:
+                    cur_sl = entry_price + be_buffer
+            else:
+                cur_sl = sl_price
+
+            touched_sl = (lk <= cur_sl)
+            touched_tp = (hk >= tp1_req) if not tp1_hit else ((hk >= tp2_req) if not tp2_hit else (hk >= runner_req if split_lots[2] > 0 else False))
+
+            if touched_sl:
+                exit_k = k
+                raw_exit_price = _round_tick(cur_sl - slippage_points, tick=tick_size)
+                realized_points = compute_integer_realized_points(
+                    total_lots, split_lots, entry_price, tp1_price, tp2_price,
+                    raw_exit_price, direction, tp1_hit, tp2_hit
+                )
+                if not tp1_hit:
+                    if touched_tp:
+                        exit_reason = "同柱雙觸保守止損 (Worst-Case SL)"
+                        if trade_meta is not None:
+                            trade_meta["collision"] = True
+                    else:
+                        exit_reason = "觸發止損 (SL)"
+                    slip_applied_lots = total_lots
+                elif not tp2_hit:
+                    if touched_tp:
+                        exit_reason = "同柱雙觸保守保本 (Worst-Case BE)"
+                        if trade_meta is not None:
+                            trade_meta["collision"] = True
+                    else:
+                        exit_reason = "TP1縮損平倉" if (tp1_reduce_r > 0.0 and sl_dist > 0.0) else "TP1止盈 + 餘倉保本止損"
+                    slip_applied_lots = split_lots[1] + split_lots[2]
+                else:
+                    exit_reason = "TP1/TP2止盈 + 尾倉移動止盈"
+                    slip_applied_lots = split_lots[2]
+                break
+
+            if not tp1_hit and hk >= tp1_req:
+                tp1_hit = True
+                if trade_meta is not None and limit_penetration_fill:
+                    trade_meta["penetration_fill"] = True
+                new_be_sl = (entry_price - tp1_reduce_r * sl_dist) if (tp1_reduce_r > 0.0 and sl_dist > 0.0) else (entry_price + be_buffer)
+                if lk <= new_be_sl:
+                    exit_k = k
+                    raw_exit_price = _round_tick(new_be_sl - slippage_points, tick=tick_size)
+                    realized_points = compute_integer_realized_points(
+                        total_lots, split_lots, entry_price, tp1_price, tp2_price,
+                        raw_exit_price, direction, tp1_hit, tp2_hit
+                    )
+                    exit_reason = "同柱觸及TP1後折返縮損/保本平倉"
+                    slip_applied_lots = split_lots[1] + split_lots[2]
+                    if trade_meta is not None:
+                        trade_meta["collision"] = True
+                    break
+
+            if tp1_hit and not tp2_hit and hk >= tp2_req:
+                tp2_hit = True
+                if trade_meta is not None and limit_penetration_fill:
+                    trade_meta["penetration_fill"] = True
+                if split_lots[2] == 0:
+                    exit_k = k
+                    raw_exit_price = tp2_price
+                    realized_points = compute_integer_realized_points(
+                        total_lots, split_lots, entry_price, tp1_price, tp2_price,
+                        raw_exit_price, direction, tp1_hit, tp2_hit
+                    )
+                    exit_reason = f"TP1/TP2整數全數止盈 ({total_lots}口)"
+                    break
+
+            if tp2_hit and split_lots[2] > 0 and hk >= runner_req:
+                exit_k = k
+                raw_exit_price = runner_target
+                realized_points = compute_integer_realized_points(
+                    total_lots, split_lots, entry_price, tp1_price, tp2_price,
+                    raw_exit_price, direction, tp1_hit, tp2_hit
+                )
+                exit_reason = "三梯次全數止盈 (TP1+TP2+Runner)"
+                if trade_meta is not None and limit_penetration_fill:
+                    trade_meta["penetration_fill"] = True
+                break
+        else:
+            if tp2_hit:
+                cur_sl = entry_price - be_buffer
+                if trailing_runner:
+                    cur_sl = min(cur_sl, _round_tick(tp1_price - (tp2_price - ck) * 0.5, tick=tick_size))
+            elif tp1_hit:
+                if tp1_reduce_r > 0.0 and sl_dist > 0.0:
+                    cur_sl = entry_price + (tp1_reduce_r * sl_dist)
+                else:
+                    cur_sl = entry_price - be_buffer
+            else:
+                cur_sl = sl_price
+
+            touched_sl = (hk >= cur_sl)
+            touched_tp = (lk <= tp1_req) if not tp1_hit else ((lk <= tp2_req) if not tp2_hit else (lk <= runner_req if split_lots[2] > 0 else False))
+
+            if touched_sl:
+                exit_k = k
+                raw_exit_price = _round_tick(cur_sl + slippage_points, tick=tick_size)
+                realized_points = compute_integer_realized_points(
+                    total_lots, split_lots, entry_price, tp1_price, tp2_price,
+                    raw_exit_price, direction, tp1_hit, tp2_hit
+                )
+                if not tp1_hit:
+                    if touched_tp:
+                        exit_reason = "同柱雙觸保守止損 (Worst-Case SL)"
+                        if trade_meta is not None:
+                            trade_meta["collision"] = True
+                    else:
+                        exit_reason = "觸發止損 (SL)"
+                    slip_applied_lots = total_lots
+                elif not tp2_hit:
+                    if touched_tp:
+                        exit_reason = "同柱雙觸保守保本 (Worst-Case BE)"
+                        if trade_meta is not None:
+                            trade_meta["collision"] = True
+                    else:
+                        exit_reason = "TP1縮損平倉" if (tp1_reduce_r > 0.0 and sl_dist > 0.0) else "TP1止盈 + 餘倉保本止損"
+                    slip_applied_lots = split_lots[1] + split_lots[2]
+                else:
+                    exit_reason = "TP1/TP2止盈 + 尾倉移動止盈"
+                    slip_applied_lots = split_lots[2]
+                break
+
+            if not tp1_hit and lk <= tp1_req:
+                tp1_hit = True
+                if trade_meta is not None and limit_penetration_fill:
+                    trade_meta["penetration_fill"] = True
+                new_be_sl = (entry_price + tp1_reduce_r * sl_dist) if (tp1_reduce_r > 0.0 and sl_dist > 0.0) else (entry_price - be_buffer)
+                if hk >= new_be_sl:
+                    exit_k = k
+                    raw_exit_price = _round_tick(new_be_sl + slippage_points, tick=tick_size)
+                    realized_points = compute_integer_realized_points(
+                        total_lots, split_lots, entry_price, tp1_price, tp2_price,
+                        raw_exit_price, direction, tp1_hit, tp2_hit
+                    )
+                    exit_reason = "同柱觸及TP1後折返縮損/保本平倉"
+                    slip_applied_lots = split_lots[1] + split_lots[2]
+                    if trade_meta is not None:
+                        trade_meta["collision"] = True
+                    break
+
+            if tp1_hit and not tp2_hit and lk <= tp2_req:
+                tp2_hit = True
+                if trade_meta is not None and limit_penetration_fill:
+                    trade_meta["penetration_fill"] = True
+                if split_lots[2] == 0:
+                    exit_k = k
+                    raw_exit_price = tp2_price
+                    realized_points = compute_integer_realized_points(
+                        total_lots, split_lots, entry_price, tp1_price, tp2_price,
+                        raw_exit_price, direction, tp1_hit, tp2_hit
+                    )
+                    exit_reason = f"TP1/TP2整數全數止盈 ({total_lots}口)"
+                    break
+
+            if tp2_hit and split_lots[2] > 0 and lk <= runner_req:
+                exit_k = k
+                raw_exit_price = runner_target
+                realized_points = compute_integer_realized_points(
+                    total_lots, split_lots, entry_price, tp1_price, tp2_price,
+                    raw_exit_price, direction, tp1_hit, tp2_hit
+                )
+                exit_reason = "三梯次全數止盈 (TP1+TP2+Runner)"
+                if trade_meta is not None and limit_penetration_fill:
+                    trade_meta["penetration_fill"] = True
+                break
+
+        if k == end_k:
+            exit_k = k
+            raw_exit_price = _round_tick(ck - slippage_points if direction == "LONG" else ck + slippage_points, tick=tick_size)
+            realized_points = compute_integer_realized_points(
+                total_lots, split_lots, entry_price, tp1_price, tp2_price,
+                raw_exit_price, direction, tp1_hit, tp2_hit
+            )
+            is_36h = (max_hold_bars == 36)
+            if not tp1_hit:
+                exit_reason = "36小時時間止損 (36h Time Exit)" if is_36h else "波段收盤平倉"
+                slip_applied_lots = total_lots
+            elif not tp2_hit:
+                exit_reason = "TP1止盈 + 尾倉時間止損平倉" if is_36h else "TP1止盈 + 尾倉收盤平倉"
+                slip_applied_lots = split_lots[1] + split_lots[2]
+            else:
+                exit_reason = "TP1/TP2止盈 + 尾倉時間止損平倉" if is_36h else "TP1/TP2止盈 + 尾倉收盤平倉"
+                slip_applied_lots = split_lots[2]
+
+    exit_ts_sec = int(m_ts[exit_k])
+    exit_idx = int(np.searchsorted(h1_timestamps_sec, exit_ts_sec, side="right")) - 1
+    exit_idx = max(h1_i + 1, min(h1_n - 1, exit_idx))
+    return exit_idx, raw_exit_price, exit_reason, realized_points, slip_applied_lots
+
+
 def _determine_contracts(
     equity: float,
     variant: str,
@@ -1268,7 +1663,8 @@ def _determine_integer_lots(
     max_contracts_cap: int,
     risk_mult: float = 1.0,
     timestamp: Any = None,
-    consecutive_losses: int = 0
+    consecutive_losses: int = 0,
+    point_multiplier: float = 5.0
 ) -> Tuple[int, Tuple[int, int, int]]:
     """
     統一回傳合法的 IBKR 正整數口數與 (TP1口數, TP2口數, Runner尾倉口數)。
@@ -1277,13 +1673,29 @@ def _determine_integer_lots(
     - v9.3.13 / v9.3: 啟用美股黃金窗口 (22:30-04:00 HKT) + 連輸階梯風控 + 開市避震鎖
     - v9.3.10: 11-18 中期定型版，全時段常規注碼 (無黃金窗口減半，無連輸降碼)
     """
+    pt_val = float(point_multiplier) if point_multiplier and point_multiplier > 0 else 5.0
+    if variant in ("v14.0", "v14_0", "v14.0_o", "v14_0_o", "v13.0", "v13_0", "v13.0_official", "v13.0-official"):
+        is_v14_var = variant.startswith("v14")
+        base_risk = (0.005 if is_v14_var else 0.010) * risk_mult
+        sl_pts = 12.0 if is_v14_var else 18.0
+        risk_lots = int((equity * base_risk) // max(1.0, sl_pts * pt_val + 1.24))
+        margin_lots = int((equity * 0.65) // max(100.0, margin_per_contract))
+        cap = min(60, max_contracts_cap) if max_contracts_cap > 0 else 60
+        qty = max(1, min(risk_lots, margin_lots, cap))
+        if timestamp is not None and hasattr(timestamp, "hour"):
+            et_hour = timestamp.hour
+            et_minute = timestamp.minute
+            if et_hour == 9 and 25 <= et_minute <= 40:
+                return 1, (0, 0, 1)
+        split_lots = split_v12_1_tranches(qty)
+        return qty, split_lots
+
     if variant in ("v12.1", "v12_1"):
         base_risk = 0.010 * risk_mult
         sl_pts = 18.0
-        pt_val = 5.0
         risk_lots = int((equity * base_risk) // max(1.0, sl_pts * pt_val + 1.24))
         margin_lots = int((equity * 0.70) // max(100.0, margin_per_contract))
-        cap = min(60, max_contracts_cap if max_contracts_cap > 12 else 60)
+        cap = min(60, max_contracts_cap) if max_contracts_cap > 0 else 60
         qty = max(1, min(risk_lots, margin_lots, cap))
         if timestamp is not None and hasattr(timestamp, "hour"):
             et_hour = timestamp.hour
@@ -1296,10 +1708,9 @@ def _determine_integer_lots(
     if variant in ("v11.1", "v11_1"):
         base_risk = 0.012 * risk_mult
         sl_pts = 18.0
-        pt_val = 5.0
         risk_lots = int((equity * base_risk) // max(1.0, sl_pts * pt_val + 1.24))
         margin_lots = int((equity * 0.70) // max(100.0, margin_per_contract))
-        cap = min(60, max_contracts_cap if max_contracts_cap > 12 else 60)
+        cap = min(60, max_contracts_cap) if max_contracts_cap > 0 else 60
         qty = max(1, min(risk_lots, margin_lots, cap))
         if timestamp is not None and hasattr(timestamp, "hour"):
             et_hour = timestamp.hour
@@ -1307,6 +1718,29 @@ def _determine_integer_lots(
             if et_hour == 9 and 25 <= et_minute <= 40:
                 return 1, (0, 0, 1)
         split_lots = split_v11_1_tranches(qty)
+        return qty, split_lots
+
+    # 動態自訂策略注碼計算 (由策略工廠讀取 risk_pct_per_trade 與 max_micro_contracts_cap)
+    try:
+        from strategies.strategy_factory import STRATEGY_REGISTRY as _DYN_REG, _sync_custom_strategies_into_registry
+        _sync_custom_strategies_into_registry()
+    except ImportError:
+        _DYN_REG = {}
+    dyn_cfg = _DYN_REG.get(variant)
+    if dyn_cfg and dyn_cfg.get("is_custom"):
+        base_risk = float(dyn_cfg.get("risk_pct_per_trade", 0.01)) * risk_mult
+        sl_pts = 18.0
+        risk_lots = int((equity * base_risk) // max(1.0, sl_pts * pt_val + 1.24))
+        margin_lots = int((equity * 0.70) // max(100.0, margin_per_contract))
+        cfg_cap = int(dyn_cfg.get("max_micro_contracts_cap", 60))
+        cap = min(cfg_cap, max_contracts_cap) if max_contracts_cap > 0 else cfg_cap
+        qty = max(1, min(risk_lots, margin_lots, cap))
+        if timestamp is not None and hasattr(timestamp, "hour"):
+            et_hour = timestamp.hour
+            et_minute = timestamp.minute
+            if et_hour == 9 and 25 <= et_minute <= 40:
+                return 1, (0, 0, 1)
+        split_lots = split_v12_1_tranches(qty)
         return qty, split_lots
 
     if variant in ("v10.0", "v10_0", "v10.0-compound", "v10_0_compound"):
@@ -1783,12 +2217,18 @@ def _compile_backtest_metrics(
             }
         }
 
-    meta = STRATEGY_CATALOG.get(variant, {"name": variant, "color": "#38bdf8", "description": ""})
+    meta = STRATEGY_CATALOG.get(variant)
+    if not meta:
+        try:
+            from strategies.strategy_factory import get_strategy_config
+            meta = get_strategy_config(variant)
+        except Exception:
+            meta = {"name": variant, "color": "#38bdf8", "description": ""}
     return {
         "variant": variant,
-        "name": meta["name"],
-        "color": meta["color"],
-        "description": meta["description"],
+        "name": meta.get("name", variant),
+        "color": meta.get("color", "#38bdf8"),
+        "description": meta.get("description", ""),
         "metrics": {
             "initial_capital": initial_capital,
             "final_equity": equity,
@@ -1876,7 +2316,8 @@ def _compile_backtest_metrics(
 def run_single_strategy_backtest(
     df: pd.DataFrame,
     variant: str,
-    params: Dict[str, Any]
+    params: Dict[str, Any],
+    micro: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
     """
     執行單一策略嚴格回測 (無未來函數、無順向加點作弊、100% 整數口拆單、保守碰撞原則)。
@@ -1933,6 +2374,21 @@ def run_single_strategy_backtest(
     h_1h = df["last_1h_high"].values if "last_1h_high" in df.columns else highs
     l_1h = df["last_1h_low"].values if "last_1h_low" in df.columns else lows
 
+    cfg = V93_CONFIG if variant in ("v9.3", "v9.3.13", "v9.3.10") else None
+    if cfg is None:
+        try:
+            from strategies.strategy_factory import get_strategy_config
+            cfg = get_strategy_config(variant)
+        except Exception:
+            cfg = None
+
+    is_custom = bool(cfg and cfg.get("is_custom"))
+    custom_tpl = str(cfg.get("base_template", "")).upper() if is_custom else ""
+    is_custom_dual = is_custom and custom_tpl == "S1_S2_DUAL"
+    is_custom_box = is_custom and custom_tpl == "S1_BOX"
+
+    is_v14 = variant in ("v14.0", "v14_0", "v14.0_o", "v14_0_o")
+    is_v13 = variant in ("v13.0", "v13_0", "v13.0_official", "v13.0-official")
     is_v12 = variant in ("v12.1", "v12_1")
     is_v11 = variant in ("v11.1", "v11_1")
     is_v10 = variant in ("v10.0", "v10_0", "v10.0-compound", "v10_0_compound")
@@ -1942,7 +2398,7 @@ def run_single_strategy_backtest(
     is_v2_or_v3 = is_v2 or is_v3
     is_mnq = (str(params.get("symbol", "MES")).upper() in ("MNQ", "NQ")) or (point_mult <= 2.5)
     clean_sym = "MNQ" if is_mnq else "MES"
-    if is_v12 or is_v11:
+    if is_v14 or is_v13 or is_v12 or is_v11 or is_custom:
         be_buffer = 1.50 if is_mnq else 0.75
     elif is_v10:
         be_buffer = 2.00 if is_mnq else 1.00
@@ -1952,6 +2408,7 @@ def run_single_strategy_backtest(
         be_buffer = 0.25
 
     timestamps = df.index
+    timestamps_sec = pd.DatetimeIndex(timestamps).as_unit("s").asi8
     n = len(df)
     equity = initial_capital
     equity_curve = np.full(n, initial_capital, dtype=np.float64)
@@ -1960,25 +2417,18 @@ def run_single_strategy_backtest(
     start_yr = int(timestamps[0].year) if len(timestamps) > 0 else 2016
     end_yr = int(timestamps[-1].year) if len(timestamps) > 0 else 2026
     cme_roll_dates_list = get_cme_roll_dates(start_yr, end_yr)
-    cme_roll_dates_ts = [int(rd.timestamp()) for rd in cme_roll_dates_list]
+    cme_roll_dates_ts = [int(rd.replace(tzinfo=timezone.utc).timestamp()) for rd in cme_roll_dates_list]
 
     total_roll_events = 0
     total_roll_friction_usd = 0.0
     intra_bar_collisions_count = 0
     penetration_fills_count = 0
     margin_liquidations_count = 0
+    intraday_replay_trades = 0
 
     trades: List[Dict[str, Any]] = []
     total_commission = 0.0
     total_slippage = 0.0
-
-    cfg = V93_CONFIG if variant in ("v9.3", "v9.3.13", "v9.3.10") else None
-    if cfg is None:
-        try:
-            from strategies.strategy_factory import STRATEGY_REGISTRY
-            cfg = STRATEGY_REGISTRY.get(variant)
-        except Exception:
-            cfg = None
 
     if cfg:
         trend_mode = cfg.get("trend_mode", "4H_LOCK")
@@ -2017,6 +2467,16 @@ def run_single_strategy_backtest(
     daily_trading_halted = False
     dir_consec_losses = {"LONG": 0, "SHORT": 0}
     dir_cooldown_until = {"LONG": 0.0, "SHORT": 0.0}
+
+    # V14 PE-A 漸進風險曝險狀態 (0.35x -> 0.65x -> 1.00x)
+    pe_tier = 2
+    pe_peak_equity = initial_capital
+    pe_global_losses = 0
+    pe_tier_mults = {0: 0.35, 1: 0.65, 2: 1.00}
+    pdis = df["pdi"].values if "pdi" in df.columns else np.full(n, 20.0)
+    mdis = df["mdi"].values if "mdi" in df.columns else np.full(n, 20.0)
+    adx_prevs = df["adx_prev"].values if "adx_prev" in df.columns else adxs
+    ret_acs = df["ret_ac"].values if "ret_ac" in df.columns else np.full(n, -0.05)
 
     while i < n - 12:
         equity_curve[i] = equity
@@ -2074,8 +2534,52 @@ def run_single_strategy_backtest(
         trend_up = (e20 > e50) and macro_long
         trend_dn = (e20 < e50) and macro_short
 
-        # V12.1 全天候雙系統 (S1 箱體反彈 + S2 牛市恐慌反彈，避開 ET 16-19 黑洞)
-        if is_v12:
+        # V14.0_O：S1 箱體 + S3 乖離回歸 (均值回歸自相關過濾 + PE-A 漸進曝險)
+        if is_v14:
+            et_hr = bar_dt.hour if hasattr(bar_dt, "hour") else -1
+            if et_hr in (16, 17, 18, 19, 20):
+                i += 1
+                continue
+            bar_rng = h - l
+            bar_atr_ratio = (bar_rng / atr) if atr > 0 else 0.0
+            ac_val = float(ret_acs[i])
+            if atr < 3.0 or bar_atr_ratio > 1.8 or adx_val > 50.0 or ac_val > -0.01:
+                i += 1
+                continue
+
+            e200_cur = float(df["ema200"].iloc[i]) if "ema200" in df.columns else e50
+            short_ok = not ((c > e200_cur) and (e50 > e200_cur))
+            bh_16 = float(df["box_high_16"].iloc[i]) if "box_high_16" in df.columns else bh
+            bl_16 = float(df["box_low_16"].iloc[i]) if "box_low_16" in df.columns else bl
+            box_w = bh_16 - bl_16
+
+            if adx_val <= 22.0 and box_w >= 2.5 * atr:
+                if l <= bl_16 + 0.10 * atr and c >= bl_16 - 0.30 * atr:
+                    direction = "LONG"
+                    rule_type = "S1_BOX_REV"
+                    rule_label = "V14 S1：16H箱體支撐回歸做多"
+                    sl_dist = _round_tick(max(3.0, atr), tick=tick_size)
+                elif short_ok and h >= bh_16 - 0.10 * atr and c <= bh_16 + 0.30 * atr:
+                    direction = "SHORT"
+                    rule_type = "S1_BOX_REV"
+                    rule_label = "V14 S1：16H箱體阻力回歸做空"
+                    sl_dist = _round_tick(max(3.0, atr), tick=tick_size)
+
+            if direction is None and adx_val > 22.0 and ac_val <= -0.02:
+                dist = c - e20
+                if dist <= -1.8 * atr:
+                    direction = "LONG"
+                    rule_type = "S3_EXT_FADE"
+                    rule_label = "V14 S3：極端超跌乖離回歸做多"
+                    sl_dist = _round_tick(max(3.0, atr), tick=tick_size)
+                elif short_ok and dist >= 1.8 * atr:
+                    direction = "SHORT"
+                    rule_type = "S3_EXT_FADE"
+                    rule_label = "V14 S3：極端過熱乖離回歸做空"
+                    sl_dist = _round_tick(max(3.0, atr), tick=tick_size)
+
+        # V13.0 正式定版：三引擎優先權調度 (S2 > S1 > S3-F)
+        elif is_v13:
             et_hr = bar_dt.hour if hasattr(bar_dt, "hour") else -1
             if et_hr in (16, 17, 18, 19):
                 i += 1
@@ -2086,21 +2590,83 @@ def run_single_strategy_backtest(
             box_w = bh_16 - bl_16
             bw_atr = box_w / atr if atr > 0 else 0.0
             buf = 0.10 * atr
+            bull_1d = bool(c_1d[i] > e50_1d[i])
+            rsi2_prev_val = float(df["rsi2_prev"].iloc[i]) if "rsi2_prev" in df.columns else 50.0
+            bar_rng = h - l
+            cpos = (c - l) / bar_rng if bar_rng > 0 else 0.5
+            is_asia = (et_hr >= 18 or et_hr < 2)
 
-            # S1: 16H 箱體反彈 (ADX <= 22.0, Box 寬度 >= 2.5*ATR, 緩衝 0.10*ATR)
-            if adx_val <= 22.0 and bw_atr >= 2.5:
+            # Priority 1: S2 日線牛市恐慌極值反彈
+            if bull_1d and rsi2_prev_val <= 6.0 and adx_val >= 15.0 and c > o and cpos >= 0.55:
+                direction = "LONG"
+                rule_type = "S2_PANIC"
+                rule_label = "V13 S2：日線牛市恐慌反彈做多 (#1)"
+                sl_dist = max(1.0, atr * 1.30)
+            # Priority 2: S1 16H 箱體反彈
+            elif adx_val <= 22.0 and bw_atr >= 2.5:
+                if l <= bl_16 + buf and c > o and c > bl_16:
+                    direction = "LONG"
+                    rule_type = "S1_BOX"
+                    rule_label = "V13 S1：16H箱體下沿反彈做多 (#2)"
+                    sl_dist = max(1.0, atr * 1.20)
+                elif h >= bh_16 - buf and c < o and c < bh_16 and not is_asia:
+                    direction = "SHORT"
+                    rule_type = "S1_BOX"
+                    rule_label = "V13 S1：16H箱體上沿反彈做空 (#2)"
+                    sl_dist = max(1.0, atr * 1.20)
+            # Priority 3: S3-F 高 ADX>22 趨勢衰竭與乖離回歸
+            elif adx_val > 22.0:
+                if float(mdis[i]) > float(pdis[i]) and adx_val > float(adx_prevs[i]) and (6.0 < rsi2_prev_val <= 20.0) and c > o and cpos >= 0.55:
+                    direction = "LONG"
+                    rule_type = "S3F_EXH"
+                    rule_label = "V13 S3-F：高ADX趨勢衰竭反彈做多 (#3)"
+                    sl_dist = max(1.0, atr * 1.30)
+                elif adx_val > 25.0:
+                    dist = c - e20
+                    if dist <= -1.8 * atr and cpos >= 0.55:
+                        direction = "LONG"
+                        rule_type = "S3F_EXT"
+                        rule_label = "V13 S3-F：高ADX極端超跌回歸做多 (#3)"
+                        sl_dist = max(1.0, atr * 1.30)
+                    elif dist >= 1.8 * atr and cpos <= 0.45 and not is_asia:
+                        direction = "SHORT"
+                        rule_type = "S3F_EXT"
+                        rule_label = "V13 S3-F：高ADX極端過熱回歸做空 (#3)"
+                        sl_dist = max(1.0, atr * 1.30)
+
+        # V12.1 全天候雙系統或自訂雙系統 (S1 箱體反彈 + S2 牛市恐慌反彈)
+        elif is_v12 or is_custom_dual:
+            et_hr = bar_dt.hour if hasattr(bar_dt, "hour") else -1
+            blackout_hrs = tuple(cfg.get("skip_et_hours", [16, 17, 18, 19])) if (is_custom_dual and cfg) else (16, 17, 18, 19)
+            if et_hr in blackout_hrs:
+                i += 1
+                continue
+
+            bh_16 = float(df["box_high_16"].iloc[i]) if "box_high_16" in df.columns else bh
+            bl_16 = float(df["box_low_16"].iloc[i]) if "box_low_16" in df.columns else bl
+            box_w = bh_16 - bl_16
+            bw_atr = box_w / atr if atr > 0 else 0.0
+            buf = 0.10 * atr
+            s1_max_adx = float(cfg.get("r2_max_adx_filter", 22.0)) if (is_custom_dual and cfg) else 22.0
+            s1_min_bw = float(cfg.get("min_box_width_atr", 2.5)) if (is_custom_dual and cfg) else 2.5
+            s1_sl_m = float(cfg.get("s1_sl_atr", cfg.get("sl_atr", 1.20))) if (is_custom_dual and cfg) else 1.20
+            s2_sl_m = float(cfg.get("s2_sl_atr", 1.30)) if (is_custom_dual and cfg) else 1.30
+            skip_asia_s = bool(cfg.get("skip_asia_short", True)) if (is_custom_dual and cfg) else True
+
+            # S1: 16H 箱體反彈
+            if adx_val <= s1_max_adx and bw_atr >= s1_min_bw:
                 if l <= bl_16 + buf and c > o and c > bl_16:
                     direction = "LONG"
                     rule_type = "S1_V11_1_BOX"
                     rule_label = "S1：16H箱體下沿反彈做多"
-                    sl_dist = max(1.0, atr * 1.20)
+                    sl_dist = max(1.0, atr * s1_sl_m)
                 elif h >= bh_16 - buf and c < o and c < bh_16:
                     is_asia = (et_hr >= 18 or et_hr < 2)
-                    if not is_asia:
+                    if not (skip_asia_s and is_asia):
                         direction = "SHORT"
                         rule_type = "S1_V11_1_BOX"
                         rule_label = "S1：16H箱體上沿反彈做空"
-                        sl_dist = max(1.0, atr * 1.20)
+                        sl_dist = max(1.0, atr * s1_sl_m)
 
             # S2: 日線牛市恐慌極值反彈 (S1 未觸發時)
             if direction is None:
@@ -2118,29 +2684,37 @@ def run_single_strategy_backtest(
                     direction = "LONG"
                     rule_type = "S2_S2_1_PANIC"
                     rule_label = "S2：日線牛市恐慌反彈做多"
-                    sl_dist = max(1.0, atr * 1.30)
+                    sl_dist = max(1.0, atr * s2_sl_m)
 
-        elif is_v11:
+        elif is_v11 or is_custom_box:
             et_hr = bar_dt.hour if hasattr(bar_dt, "hour") else -1
+            blackout_hrs = tuple(cfg.get("skip_et_hours", [])) if (is_custom_box and cfg) else ()
+            if blackout_hrs and et_hr in blackout_hrs:
+                i += 1
+                continue
             bh_16 = float(df["box_high_16"].iloc[i]) if "box_high_16" in df.columns else bh
             bl_16 = float(df["box_low_16"].iloc[i]) if "box_low_16" in df.columns else bl
             box_w = bh_16 - bl_16
             bw_atr = box_w / atr if atr > 0 else 0.0
             buf = 0.10 * atr
+            b_max_adx = float(cfg.get("r2_max_adx_filter", 22.0)) if (is_custom_box and cfg) else 22.0
+            b_min_bw = float(cfg.get("min_box_width_atr", 2.5)) if (is_custom_box and cfg) else 2.5
+            b_sl_m = float(cfg.get("sl_atr", 1.20)) if (is_custom_box and cfg) else 1.20
+            skip_asia_s = bool(cfg.get("skip_asia_short", True)) if (is_custom_box and cfg) else True
 
-            if adx_val <= 22.0 and bw_atr >= 2.5:
+            if adx_val <= b_max_adx and bw_atr >= b_min_bw:
                 if l <= bl_16 + buf and c > o and c > bl_16:
                     direction = "LONG"
                     rule_type = "S1_V11_1_BOX"
-                    rule_label = "V11.1：16H箱體下沿反彈做多"
-                    sl_dist = max(1.0, atr * 1.20)
+                    rule_label = "16H箱體下沿反彈做多"
+                    sl_dist = max(1.0, atr * b_sl_m)
                 elif h >= bh_16 - buf and c < o and c < bh_16:
                     is_asia = (et_hr >= 18 or et_hr < 2)
-                    if not is_asia:
+                    if not (skip_asia_s and is_asia):
                         direction = "SHORT"
                         rule_type = "S1_V11_1_BOX"
-                        rule_label = "V11.1：16H箱體上沿反彈做空"
-                        sl_dist = max(1.0, atr * 1.20)
+                        rule_label = "16H箱體上沿反彈做空"
+                        sl_dist = max(1.0, atr * b_sl_m)
 
         # 規則 1：順勢斐波那契浪 3 回踩進場
         elif ("R1" in allowed_rules) and trend_up and (l <= e20 + 0.25 * atr) and (c > o) and (c > e20):
@@ -2250,6 +2824,7 @@ def run_single_strategy_backtest(
             qty = 1
             split_lots = (0, 0, 1)
         else:
+            eff_risk_mult = risk_mult * (pe_tier_mults.get(pe_tier, 1.0) if is_v14 else 1.0)
             qty, split_lots = _determine_integer_lots(
                 equity=equity,
                 variant=variant,
@@ -2258,9 +2833,10 @@ def run_single_strategy_backtest(
                 session_name=session_name,
                 margin_per_contract=margin_per_contract,
                 max_contracts_cap=max_contracts_cap,
-                risk_mult=risk_mult,
+                risk_mult=eff_risk_mult,
                 timestamp=entry_ts,
-                consecutive_losses=consecutive_losses
+                consecutive_losses=consecutive_losses,
+                point_multiplier=point_mult
             )
         if qty <= 0:
             i += 1
@@ -2272,7 +2848,7 @@ def run_single_strategy_backtest(
         if probe_1_lot:
             rule_label += " [1H極值穿透試單 1口]"
 
-        if is_v12 or is_v11:
+        if is_v13 or is_v12 or is_v11 or is_custom:
             is_golden = is_us_golden_window_hkt(entry_ts)
             if clean_sym == "MNQ":
                 min_sl_floor = max(c * 0.0025, 28.0 if is_golden else 22.0)
@@ -2315,43 +2891,87 @@ def run_single_strategy_backtest(
             atr * legacy_edge_mult * (1.25 if rule_type == "R1_WAVE3_TREND" else 1.0)
         )
 
+        custom_tp1_red = abs(float(cfg.get("tp1_reduce_sl_r", 0.20))) if (is_custom and cfg) else (0.20 if (is_v14 or is_v13 or is_v12 or is_v11) else 0.0)
+        custom_hold = int(float(cfg.get("max_hold_hours", 36.0))) if (is_custom and cfg) else (6 if is_v14 else 36)
+        if custom_hold <= 0:
+            custom_hold = 720
         trade_meta: Dict[str, Any] = {"collision": False, "penetration_fill": False, "margin_liquidation": False}
-        exit_idx, raw_exit_price, exit_reason, realized_points, slip_applied_lots = _simulate_trade_exit_core(
-            i=i,
-            n=n,
-            direction=direction,
-            entry_price=entry_price,
-            sl_price=sl_price,
-            tp1_price=tp1_price,
-            tp2_price=tp2_price,
-            runner_target=runner_target,
-            total_lots=qty,
-            split_lots=split_lots,
-            highs=highs,
-            lows=lows,
-            closes=closes,
-            slippage_points=slippage_points,
-            trailing_runner=trailing_runner,
-            strict_realistic_mode=strict_realistic_mode,
-            legacy_edge_pts=legacy_edge_pts,
-            be_buffer=be_buffer,
-            tick_size=tick_size,
-            limit_penetration_fill=limit_penetration_fill,
-            current_equity=equity,
-            margin_per_contract=margin_per_contract,
-            point_mult=point_mult,
-            check_margin_liquidation=check_margin_liquidation,
-            trade_meta=trade_meta,
-            tp1_reduce_r=0.20 if (is_v12 or is_v11) else 0.0,
-            sl_dist=sl_dist,
-            max_hold_bars=36
-        )
+        intraday_res = None
+        if strict_realistic_mode and micro is not None:
+            sig_close_sec = int(timestamps_sec[i]) + 3600
+            for layer in micro.get("layers", [micro]):
+                intraday_res = _simulate_trade_exit_intraday(
+                    sig_close_sec=sig_close_sec,
+                    h1_timestamps_sec=timestamps_sec,
+                    h1_i=i,
+                    h1_n=n,
+                    micro=layer,
+                    direction=direction,
+                    entry_price=entry_price,
+                    sl_price=sl_price,
+                    tp1_price=tp1_price,
+                    tp2_price=tp2_price,
+                    runner_target=runner_target,
+                    total_lots=qty,
+                    split_lots=split_lots,
+                    slippage_points=slippage_points,
+                    trailing_runner=trailing_runner,
+                    strict_realistic_mode=strict_realistic_mode,
+                    be_buffer=be_buffer,
+                    tick_size=tick_size,
+                    limit_penetration_fill=limit_penetration_fill,
+                    current_equity=equity,
+                    margin_per_contract=margin_per_contract,
+                    point_mult=point_mult,
+                    check_margin_liquidation=check_margin_liquidation,
+                    trade_meta=trade_meta,
+                    tp1_reduce_r=custom_tp1_red,
+                    sl_dist=sl_dist,
+                    max_hold_bars=custom_hold
+                )
+                if intraday_res is not None:
+                    break
+
+        if intraday_res is not None:
+            exit_idx, raw_exit_price, exit_reason, realized_points, slip_applied_lots = intraday_res
+            intraday_replay_trades += 1
+        else:
+            exit_idx, raw_exit_price, exit_reason, realized_points, slip_applied_lots = _simulate_trade_exit_core(
+                i=i,
+                n=n,
+                direction=direction,
+                entry_price=entry_price,
+                sl_price=sl_price,
+                tp1_price=tp1_price,
+                tp2_price=tp2_price,
+                runner_target=runner_target,
+                total_lots=qty,
+                split_lots=split_lots,
+                highs=highs,
+                lows=lows,
+                closes=closes,
+                slippage_points=slippage_points,
+                trailing_runner=trailing_runner,
+                strict_realistic_mode=strict_realistic_mode,
+                legacy_edge_pts=legacy_edge_pts,
+                be_buffer=be_buffer,
+                tick_size=tick_size,
+                limit_penetration_fill=limit_penetration_fill,
+                current_equity=equity,
+                margin_per_contract=margin_per_contract,
+                point_mult=point_mult,
+                check_margin_liquidation=check_margin_liquidation,
+                trade_meta=trade_meta,
+                tp1_reduce_r=custom_tp1_red,
+                sl_dist=sl_dist,
+                max_hold_bars=custom_hold
+            )
 
         sign = 1.0 if direction == "LONG" else -1.0
         weighted_exit_price = _round_tick(entry_price + sign * realized_points, tick=tick_size)
         exit_ts = timestamps[exit_idx]
-        e_sec = int(entry_ts.timestamp())
-        x_sec = int(exit_ts.timestamp())
+        e_sec = int(timestamps_sec[i])
+        x_sec = int(timestamps_sec[exit_idx])
 
         # -------------------------------------------------------------
         # 實戰防盲點 1：季度轉倉點差與雙向佣金扣除 (CME Roll Friction)
@@ -2372,7 +2992,8 @@ def run_single_strategy_backtest(
                 total_slippage += roll_slip
 
         gross_pnl = realized_points * qty * point_mult
-        if (is_v12 or is_v11) and qty >= 10 and clean_sym == "MES":
+        use_es_upgrade = (is_v14 or is_v13 or is_v12 or is_v11 or (is_custom and cfg and bool(cfg.get("auto_upgrade_to_full_contract", True))))
+        if use_es_upgrade and qty >= 10 and clean_sym == "MES":
             es_lots = qty // 10
             mes_lots = qty % 10
             comm_cost = (es_lots * 2.05) + (mes_lots * 2.0 * commission_per_side)
@@ -2384,6 +3005,20 @@ def run_single_strategy_backtest(
         total_commission += comm_cost
         total_slippage += slip_cost
         equity = round(max(0.0, equity + net_pnl), 2)
+
+        if is_v14:
+            if equity > pe_peak_equity:
+                pe_peak_equity = equity
+            dd_pct_pe = (pe_peak_equity - equity) / pe_peak_equity if pe_peak_equity > 0 else 0.0
+            if net_pnl < -0.01:
+                pe_global_losses += 1
+            else:
+                pe_global_losses = 0
+                if pe_tier < 2:
+                    if dd_pct_pe <= 0.010 or pe_tier == 0:
+                        pe_tier = min(2, pe_tier + 1)
+            if pe_global_losses >= 2 or dd_pct_pe >= 0.025:
+                pe_tier = 0
 
         if trade_meta.get("collision", False):
             intra_bar_collisions_count += 1
@@ -2470,7 +3105,9 @@ def run_single_strategy_backtest(
         "penetration_fills_count": penetration_fills_count,
         "margin_liquidations_count": margin_liquidations_count,
         "margin_call_triggered": (margin_liquidations_count > 0 or equity <= 1000.0),
-        "oos_ratio": oos_ratio
+        "oos_ratio": oos_ratio,
+        "intraday_replay_tf": micro["tf"].upper() if (micro and intraday_replay_trades > 0) else "1H",
+        "intraday_replay_trades": intraday_replay_trades
     }
     return _compile_backtest_metrics(
         variant=variant,
@@ -2539,9 +3176,9 @@ def run_multi_strategy_backtest_api(payload: Dict[str, Any]) -> Dict[str, Any]:
     支援最多 3 個策略同時回測、自選時間段 (最長 10 年)、自選 K 線週期 (1m/5m/15m/1h/4h/1d) 與 IBKR 資金參數。
     """
     t0 = time.time()
-    strategies = payload.get("strategies", ["v12.1", "v11.1", "v10.0"])
+    strategies = payload.get("strategies", ["v14.0", "v13.0", "v12.1"])
     if not isinstance(strategies, list) or len(strategies) == 0:
-        strategies = ["v12.1"]
+        strategies = ["v14.0"]
     strategies = strategies[:8]
 
     timeframe = str(payload.get("timeframe", "1h")).lower()
@@ -2627,10 +3264,21 @@ def run_multi_strategy_backtest_api(payload: Dict[str, Any]) -> Dict[str, Any]:
     # 補充 4H/1D 宏觀指標與真 1H ADX，杜絕未來函數偷看
     df_enriched = _add_multi_timeframe_indicators(df_strat_ind, symbol=symbol)
 
+    # 載入本地真實 1m (優先) 或 5m 微結構 K 棒，用於 0 預視逐根內部路徑精準撮合
+    micro_data = None
+    if params.get("strict_realistic_mode", True) and len(df_enriched) > 0:
+        micro_data = _load_intraday_microstructure(
+            symbol=symbol,
+            start_dt=df_enriched.index[0],
+            end_dt=df_enriched.index[-1]
+        )
+        if micro_data is not None:
+            data_note = (data_note + " " if data_note else "") + f"🔬 已啟用 {micro_data['tf'].upper()} 真實微結構逐根路徑撮合 ({micro_data['bar_count']:,} 根細K棒，0 預視真實還原)。"
+
     # 執行各策略回測 (損益、勝率、總單數、夏普值在此完全鎖死定案)
     raw_results = {}
     for strat_id in strategies:
-        raw_results[strat_id] = run_single_strategy_backtest(df_enriched, variant=strat_id, params=params)
+        raw_results[strat_id] = run_single_strategy_backtest(df_enriched, variant=strat_id, params=params, micro=micro_data)
 
     # -------------------------------------------------------------
     # 步驟 2: 載入或生成選定觀看週期 (view_timeframe) 的 K 線圖表 (僅用作觀看)
@@ -2811,7 +3459,7 @@ def export_backtest_to_gdrive() -> Dict[str, Any]:
     for s_id, s_data in results.items():
         m = s_data["metrics"]
         mc = s_data.get("monte_carlo", {})
-        s_name = s_data.get("name", s_id)
+        s_name = html_lib.escape(str(s_data.get("name", s_id)))
         m_ret = s_data.get("monthly_returns", {})
         ann_list = s_data.get("annual_breakdown", [])
         ann_map = {str(a["year"]): a for a in ann_list}

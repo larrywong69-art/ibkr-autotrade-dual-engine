@@ -17,7 +17,7 @@ import threading
 import urllib.request
 from http.server import HTTPServer, ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, quote
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, timedelta, timezone
 
 from report_and_incident_manager import IncidentManager, DailyReportGenerator
 
@@ -28,6 +28,267 @@ if os.path.isdir(BACKTEST_DIR) and BACKTEST_DIR not in sys.path:
 
 CONTROL_FILE = os.path.join(CURRENT_DIR, "trade_control.json")
 TUNNEL_INFO_FILE = os.path.join(CURRENT_DIR, "data", "tunnel_info.json")
+
+_WIDGET_HKT = timezone(timedelta(hours=8))
+_WIDGET_TOKEN = os.getenv("WIDGET_TOKEN", "")
+_WIDGET_CACHE_LOCK = threading.Lock()
+_LAST_WIDGET_PAYLOAD = None
+
+
+def _resolve_v14_file(filename: str) -> str:
+    """Resolve V14 state/telemetry file across repo root, ~/v14_autotrade, and ./v14_autotrade."""
+    candidates = [
+        os.path.join(CURRENT_DIR, filename),
+        os.path.join(os.path.expanduser("~"), "v14_autotrade", filename),
+        os.path.join(CURRENT_DIR, "v14_autotrade", filename),
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    return candidates[0]
+
+
+def _read_json_safe(path: str):
+    """Read and parse JSON safely; return (data, ok) without raising."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f), True
+    except Exception:
+        return None, False
+
+
+def _parse_widget_pos(pos_dict, is_live: bool = False, open_pos_str: str = "FLAT"):
+    """Normalize position direction (LONG/SHORT/FLAT) and integer quantity."""
+    if isinstance(pos_dict, dict):
+        try:
+            side = int(pos_dict.get("side", 0))
+        except (TypeError, ValueError):
+            side = 0
+        pos_label = "LONG" if side > 0 else ("SHORT" if side < 0 else "FLAT")
+        if is_live:
+            qty = int(pos_dict.get("qty_es", pos_dict.get("rem_es", 0)) or 0) * 10 + int(
+                pos_dict.get("qty_mes", pos_dict.get("rem_mes", 0)) or 0
+            )
+        else:
+            qty = int(pos_dict.get("rem", pos_dict.get("qty", 0)) or 0)
+        return pos_label, max(0, qty)
+
+    s = str(open_pos_str or "FLAT").upper()
+    if "(1)" in s or "LONG" in s:
+        return "LONG", 1
+    if "(-1)" in s or "SHORT" in s:
+        return "SHORT", 1
+    return "FLAT", 0
+
+
+def _normalize_pe_tier(gates: dict, live_row: dict):
+    """Map PE-A tier number/label to (tier_name, multiplier)."""
+    pe_label = str(gates.get("pe_label") or (live_row or {}).get("pe_tier") or "").upper()
+    pe_num = gates.get("pe_tier")
+    if pe_num == 0 or "PROBE" in pe_label:
+        return "PROBE", 0.35
+    if pe_num == 1 or "VERIFY" in pe_label:
+        return "VERIFY", 0.65
+    return "FULL", 1.0
+
+
+def _summarize_diag_conds(conds) -> dict:
+    """Summarize [label, bool] condition checklist into pass/total counts and missing labels."""
+    if not isinstance(conds, list) or not conds:
+        return {"pass": 0, "total": 0, "missing": []}
+    passed = 0
+    missing = []
+    for item in conds:
+        if isinstance(item, (list, tuple)) and len(item) >= 2:
+            if bool(item[1]):
+                passed += 1
+            else:
+                missing.append(str(item[0]))
+    return {"pass": passed, "total": len(conds), "missing": missing[:3]}
+
+
+def _build_widget_payload() -> dict:
+    """Build read-only iOS Scriptable widget payload with cache fallback on read races."""
+    global _LAST_WIDGET_PAYLOAD
+    now_ts = int(time.time())
+
+    lb_path = _resolve_v14_file("shadow_leaderboard.json")
+    v15_tele = _resolve_v14_file("v15_telemetry.json")
+    tele_path = v15_tele if os.path.exists(v15_tele) else _resolve_v14_file("v14_telemetry.json")
+    shadow_state_path = os.getenv("SHADOW_STATE_FILE") or _resolve_v14_file("shadow_state.json")
+    v15_state = _resolve_v14_file("v15_25_state.json")
+    live_state_path = v15_state if os.path.exists(v15_state) else _resolve_v14_file("v14_0_o_state.json")
+    trades_path = _resolve_v14_file("v14_trades.json")
+
+    lb_data, lb_ok = _read_json_safe(lb_path)
+    tele_data, tele_ok = _read_json_safe(tele_path)
+    shadow_state, sh_ok = _read_json_safe(shadow_state_path)
+    live_state, live_ok = _read_json_safe(live_state_path)
+    trades_data, _ = _read_json_safe(trades_path)
+
+    if not lb_ok and not sh_ok and not tele_ok:
+        with _WIDGET_CACHE_LOCK:
+            if _LAST_WIDGET_PAYLOAD is not None:
+                return _LAST_WIDGET_PAYLOAD
+
+    tele = tele_data if isinstance(tele_data, dict) else {}
+    gates = tele.get("gates") if isinstance(tele.get("gates"), dict) else {}
+    shadow_map = shadow_state if isinstance(shadow_state, dict) else {}
+    live_map = live_state if isinstance(live_state, dict) else {}
+
+    strategies = []
+    live_row = None
+
+    if isinstance(lb_data, list) and lb_data:
+        for item in lb_data:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("strategy", item.get("name", "UNKNOWN")))
+            is_live = str(item.get("mode", "")).upper() == "LIVE" or bool(item.get("is_live", False))
+            if is_live:
+                live_row = item
+                pos_dict = (tele.get("live") or {}).get("pos") or live_map.get("pos")
+            else:
+                pos_dict = (shadow_map.get(name) or {}).get("pos")
+            pos_str, qty = _parse_widget_pos(pos_dict, is_live=is_live, open_pos_str=item.get("open_pos", "FLAT"))
+            strategies.append({
+                "name": name,
+                "is_live": is_live,
+                "equity": round(float(item.get("equity", 0.0) or 0.0), 2),
+                "day_pnl": round(float(item.get("daily_pnl", item.get("day_pnl", 0.0)) or 0.0), 2),
+                "pos": pos_str,
+                "qty": qty,
+            })
+    else:
+        if live_map or tele.get("live"):
+            live_eq = float((tele.get("live") or {}).get("equity") or live_map.get("peak_equity") or 0.0)
+            st_eq = float(live_map.get("session_start_equity") or live_eq)
+            pos_str, qty = _parse_widget_pos((tele.get("live") or {}).get("pos") or live_map.get("pos"), is_live=True)
+            live_strat_name = str(live_map.get("strategy_name") or live_map.get("strategy") or "V15.25")
+            strategies.append({
+                "name": live_strat_name,
+                "is_live": True,
+                "equity": round(live_eq, 2),
+                "day_pnl": round(live_eq - st_eq, 2),
+                "pos": pos_str,
+                "qty": qty,
+            })
+        for sid, sdata in shadow_map.items():
+            if not isinstance(sdata, dict):
+                continue
+            eq = float(sdata.get("eq", 0.0) or 0.0)
+            day_start = float(sdata.get("day_start_eq", eq) or eq)
+            pos_str, qty = _parse_widget_pos(sdata.get("pos"), is_live=False)
+            strategies.append({
+                "name": str(sdata.get("id", sid)),
+                "is_live": False,
+                "equity": round(eq, 2),
+                "day_pnl": round(eq - day_start, 2),
+                "pos": pos_str,
+                "qty": qty,
+            })
+
+    strategies.sort(key=lambda x: (0 if x["is_live"] else 1))
+    strategies = strategies[:6]
+
+    updated_ts = None
+    if isinstance(tele.get("updated_at_et"), str) and tele["updated_at_et"]:
+        try:
+            updated_ts = int(datetime.fromisoformat(tele["updated_at_et"]).timestamp())
+        except Exception:
+            updated_ts = None
+    if updated_ts is None:
+        for p in (tele_path, lb_path, shadow_state_path):
+            try:
+                updated_ts = int(os.path.getmtime(p))
+                break
+            except Exception:
+                continue
+    if updated_ts is None:
+        updated_ts = now_ts
+
+    pe_tier, pe_mult = _normalize_pe_tier(gates, live_row)
+    live_dd_pct = round(float(gates.get("dd_pct", (live_row or {}).get("mdd_pct", 0.0)) or 0.0), 2)
+
+    f5_raw = tele.get("f5") if isinstance(tele.get("f5"), dict) else {}
+    f5_summary = {
+        "atr": round(float(f5_raw.get("atr", 0.0) or 0.0), 2),
+        "adx": round(float(f5_raw.get("adx", 0.0) or 0.0), 1),
+        "rsi2": round(float(f5_raw.get("rsi2_prev", 0.0) or 0.0), 1),
+        "ac": round(float(f5_raw.get("ac", 0.0) or 0.0), 2),
+    }
+
+    raw_live_pos = (tele.get("live") or {}).get("pos") or live_map.get("pos")
+    live_pos_detail = None
+    if isinstance(raw_live_pos, dict):
+        pos_dir, pos_qty = _parse_widget_pos(raw_live_pos, is_live=True)
+        live_pos_detail = {
+            "sub": str(raw_live_pos.get("sub", "")),
+            "side": pos_dir,
+            "qty": pos_qty,
+            "entry": round(float(raw_live_pos.get("entry", 0.0) or 0.0), 2),
+            "sl": round(float(raw_live_pos.get("sl", 0.0) or 0.0), 2),
+            "tp1": round(float(raw_live_pos.get("tp1", 0.0) or 0.0), 2),
+            "tp2": round(float(raw_live_pos.get("tp2", 0.0) or 0.0), 2),
+            "unreal_usd": round(float(raw_live_pos.get("unreal_usd", 0.0) or 0.0), 2),
+            "remain_min": int(raw_live_pos.get("time_stop_in_min", 0) or 0),
+        }
+
+    diag_raw = tele.get("diag") if isinstance(tele.get("diag"), dict) else {}
+    decision = {
+        "signal": diag_raw.get("signal"),
+        "reason": str(diag_raw.get("reason") or ""),
+        "s1_long": _summarize_diag_conds(diag_raw.get("s1_long")),
+        "s1_short": _summarize_diag_conds(diag_raw.get("s1_short")),
+        "s3_long": _summarize_diag_conds(diag_raw.get("s3_long")),
+        "s3_short": _summarize_diag_conds(diag_raw.get("s3_short")),
+    }
+
+    recent_trades = []
+    if isinstance(trades_data, list):
+        for tr in trades_data[:3]:
+            if not isinstance(tr, dict):
+                continue
+            t_iso = tr.get("close_time") or tr.get("open_time") or ""
+            time_hkt = ""
+            if isinstance(t_iso, str) and t_iso:
+                try:
+                    time_hkt = datetime.fromisoformat(t_iso).astimezone(_WIDGET_HKT).strftime("%m/%d %H:%M")
+                except Exception:
+                    time_hkt = ""
+            side_val = int(tr.get("side", 0) or 0)
+            recent_trades.append({
+                "strategy": str(tr.get("strategy", "")),
+                "is_live": str(tr.get("mode", "")).upper() == "LIVE",
+                "sub": str(tr.get("sub", "")),
+                "side": "LONG" if side_val > 0 else ("SHORT" if side_val < 0 else "FLAT"),
+                "qty": int(tr.get("qty_mes_eq", 0) or 0),
+                "entry_px": round(float(tr.get("entry_px", 0.0) or 0.0), 2),
+                "exit_px": round(float(tr.get("exit_px", 0.0) or 0.0), 2) if tr.get("exit_px") is not None else None,
+                "pnl_usd": round(float(tr.get("pnl_usd", 0.0) or 0.0), 2),
+                "status": str(tr.get("status", "CLOSED")),
+                "reason": str(tr.get("reason", "")),
+                "time_hkt": time_hkt,
+            })
+
+    payload = {
+        "updated_at_hkt": datetime.fromtimestamp(updated_ts, _WIDGET_HKT).strftime("%H:%M"),
+        "updated_ts": updated_ts,
+        "deadzone": bool(gates.get("deadzone", False)),
+        "daily_breaker": bool(gates.get("breaker_halted", False)),
+        "pe_tier": pe_tier,
+        "pe_mult": pe_mult,
+        "live_dd_pct": live_dd_pct,
+        "price": round(float(tele.get("price", 0.0) or 0.0), 2),
+        "f5": f5_summary,
+        "live_pos": live_pos_detail,
+        "decision": decision,
+        "recent_trades": recent_trades,
+        "strategies": strategies,
+    }
+    with _WIDGET_CACHE_LOCK:
+        _LAST_WIDGET_PAYLOAD = payload
+    return payload
 
 _AUDIT_JOB_LOCK = threading.Lock()
 _AUDIT_JOB_STATE = {
@@ -598,6 +859,14 @@ class ControlDashboardHandler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         query = parse_qs(parsed.query)
 
+        if parsed.path == "/api/widget_status":
+            if _WIDGET_TOKEN:
+                if self.headers.get("Authorization") != f"Bearer {_WIDGET_TOKEN}":
+                    self._send_json(401, {"error": "unauthorized"})
+                    return
+            self._send_json(200, _build_widget_payload())
+            return
+
         if parsed.path == "/api/auth/status":
             pin = get_access_pin()
             tunnel = get_tunnel_info()
@@ -852,6 +1121,29 @@ class ControlDashboardHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             return
 
+        if parsed.path == "/api/strategies":
+            try:
+                from strategies.strategy_factory import list_strategies, get_hidden_builtins
+                items = list_strategies()
+                hidden = get_hidden_builtins()
+                self._send_json(200, {"status": "ok", "strategies": items, "hidden_builtins": hidden})
+            except Exception as e:
+                self._send_json(500, {"status": "error", "message": str(e), "strategies": []})
+            return
+
+        if parsed.path == "/api/backtest/cross-validation":
+            cv_path = os.path.join(CURRENT_DIR, "reports", "backtests", "1m_vs_8y_cross_validation.json")
+            if os.path.isfile(cv_path):
+                try:
+                    with open(cv_path, "r", encoding="utf-8") as f:
+                        cv_data = json.load(f)
+                    self._send_json(200, {"status": "ok", **cv_data})
+                except Exception as e:
+                    self._send_json(500, {"status": "error", "message": str(e)})
+            else:
+                self._send_json(404, {"status": "missing", "message": "尚未產生 1m 盲測交叉對比報告"})
+            return
+
         if parsed.path == "/api/backtest/ibkr-cache-list":
             try:
                 try:
@@ -883,8 +1175,12 @@ class ControlDashboardHandler(SimpleHTTPRequestHandler):
             os.path.join(CURRENT_DIR, "backtest", clean_path.replace("backtest/", "")),
             os.path.join(CURRENT_DIR, clean_path),
         ]
+        real_root = os.path.realpath(CURRENT_DIR)
         for candidate in candidate_paths:
-            if os.path.isfile(candidate):
+            real_cand = os.path.realpath(candidate)
+            if not (real_cand == real_root or real_cand.startswith(real_root + os.sep)):
+                continue
+            if os.path.isfile(real_cand):
                 mime = "text/plain"
                 if candidate.endswith(".html"):
                     mime = "text/html; charset=utf-8"
@@ -915,8 +1211,12 @@ class ControlDashboardHandler(SimpleHTTPRequestHandler):
             os.path.join(CURRENT_DIR, "backtest", clean_path.replace("backtest/", "")),
             os.path.join(CURRENT_DIR, clean_path),
         ]
+        real_root = os.path.realpath(CURRENT_DIR)
         for candidate in candidate_paths:
-            if os.path.isfile(candidate):
+            real_cand = os.path.realpath(candidate)
+            if not (real_cand == real_root or real_cand.startswith(real_root + os.sep)):
+                continue
+            if os.path.isfile(real_cand):
                 mime = "text/plain"
                 if candidate.endswith(".html"):
                     mime = "text/html; charset=utf-8"
@@ -1430,6 +1730,42 @@ class ControlDashboardHandler(SimpleHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             self.wfile.write(json.dumps(resp, ensure_ascii=False).encode("utf-8"))
+            return
+
+        if parsed.path in ("/api/strategies/add", "/api/strategies/delete", "/api/strategies/restore"):
+            content_length = int(self.headers.get("Content-Length", 0))
+            post_data = self.rfile.read(content_length) if content_length > 0 else b"{}"
+            try:
+                payload = json.loads(post_data.decode("utf-8"))
+            except Exception:
+                payload = {}
+
+            try:
+                from strategies.strategy_factory import (
+                    add_custom_strategy,
+                    delete_strategy,
+                    restore_builtin_strategies,
+                    list_strategies,
+                    get_hidden_builtins,
+                )
+                extra: Dict[str, Any] = {}
+                if parsed.path == "/api/strategies/add":
+                    extra["added"] = add_custom_strategy(payload)
+                elif parsed.path == "/api/strategies/delete":
+                    extra["result"] = delete_strategy(payload.get("id", ""))
+                elif parsed.path == "/api/strategies/restore":
+                    extra["restored_count"] = restore_builtin_strategies()
+
+                self._send_json(200, {
+                    "status": "ok",
+                    "strategies": list_strategies(),
+                    "hidden_builtins": get_hidden_builtins(),
+                    **extra,
+                })
+            except ValueError as ve:
+                self._send_json(400, {"status": "error", "message": str(ve)})
+            except Exception as e:
+                self._send_json(500, {"status": "error", "message": f"策略管理異常: {e}"})
             return
 
         self.send_error(404, "Endpoint Not Found")

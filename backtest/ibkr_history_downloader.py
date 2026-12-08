@@ -121,6 +121,55 @@ def audit_cache_integrity(df: pd.DataFrame, timeframe: str = "1h", tick_size: fl
                     f"偵測到 {same_as_prev * 100:.1f}% 相鄰 K 棒成交量完全相同 (如固定 {vols[0]:.0f})，屬舊版日線均分偽造數據"
                 )
 
+    # 3. 檢查 5m/15m/1h 是否為 100% 零上下影線合成插值數據
+    if tf in ("5m", "15m", "1h") and all(c in df.columns for c in ("open", "high", "low", "close")):
+        body_max = np.maximum(df["open"].values, df["close"].values)
+        body_min = np.minimum(df["open"].values, df["close"].values)
+        no_wick_ratio = float(np.mean((np.abs(df["high"].values - body_max) < 1e-6) & (np.abs(df["low"].values - body_min) < 1e-6)))
+        if no_wick_ratio > 0.85:
+            return (
+                False,
+                f"偵測到 {no_wick_ratio * 100:.1f}% K 棒完全零上下影線 (High/Low=Open/Close)，屬 1H 插值合成數據而非真實 {tf.upper()} 微結構"
+            )
+
+    # 4. 檢查 1h 是否含有大比例 1D 日線均分合成時段 (RTH/ETH 成交量比 < 1.8x)
+    if tf == "1h" and len(df) > 500 and "volume" in df.columns:
+        try:
+            idx_dt = pd.to_datetime(df["datetime"]) if "datetime" in df.columns else pd.to_datetime(df.index)
+            hrs = idx_dt.dt.hour if hasattr(idx_dt, "dt") else idx_dt.hour
+            is_rth = np.isin(hrs, [9, 10, 11, 12, 13, 14, 15])
+            if is_rth.sum() > 100 and (~is_rth).sum() > 100:
+                rth_v = float(df["volume"].values[is_rth].mean())
+                eth_v = float(df["volume"].values[~is_rth].mean())
+                if eth_v > 0 and (rth_v / eth_v) < 1.8:
+                    return (
+                        False,
+                        f"偵測到 1H 數據 RTH/ETH 成交量比僅 {rth_v/eth_v:.2f}x（正常美股期貨應 >5x），含大量日線均分合成歷史區段"
+                    )
+        except Exception:
+            pass
+
+    # 5. 檢查 1m 是否存在雙合約交錯跳價污染 (<=5 分鐘內低量跳價 >25pt 且快速反彈)
+    if tf == "1m" and len(df) > 100:
+        try:
+            idx_dt = pd.to_datetime(df["datetime"]) if "datetime" in df.columns else pd.to_datetime(df.index)
+            dt_sec = pd.Series(idx_dt).diff().dt.total_seconds().fillna(9999).values
+            c_arr = df["close"].values
+            v_arr = df["volume"].values if "volume" in df.columns else np.full(len(c_arr), 100.0)
+            jumps = np.where((dt_sec <= 300) & (np.abs(np.diff(c_arr, prepend=c_arr[0])) > 25.0))[0]
+            ping_cnt = 0
+            for j_idx in jumps:
+                if j_idx + 5 < len(c_arr) and v_arr[j_idx] < 1000:
+                    if np.min(np.abs(c_arr[j_idx + 1:j_idx + 6] - c_arr[j_idx - 1])) < 12.0:
+                        ping_cnt += 1
+            if ping_cnt > 20:
+                return (
+                    False,
+                    f"偵測到 {ping_cnt} 次 1m 雙合約交錯跳價反彈污染，請先執行 backtest/repair_es_1m.py 清洗"
+                )
+        except Exception:
+            pass
+
     return True, "真實 IBKR K 線審計通過"
 
 
@@ -178,7 +227,7 @@ def _connect_ib(
     if not IB_AVAILABLE:
         return None, None
 
-    ports_to_try = [port] if port else [4002, 7497]
+    ports_to_try = [port] if port else [4002, 4004, 7497, 4001, 7496]
     open_ports = [p for p in ports_to_try if _is_port_listening(host, p)]
     if not open_ports:
         return None, None
@@ -333,12 +382,12 @@ def download_ibkr_historical_csv(
                 continue
             qualified_contract = details[0].contract
 
-            cur_end = seg_e + timedelta(days=1)
+            cur_end = min(seg_e + timedelta(days=1), datetime.utcnow())
             seg_chunks = []
             while cur_end > seg_s:
                 span = max(1, min(chunk_days, (cur_end - seg_s).days + 2))
                 dur_str = f"{span} D" if span < 365 else "1 Y"
-                end_str = cur_end.strftime("%Y%m%d %H:%M:%S") + " US/Eastern"
+                end_str = cur_end.strftime("%Y%m%d-%H:%M:%S")
 
                 bars = ib.reqHistoricalData(
                     qualified_contract,
@@ -348,7 +397,8 @@ def download_ibkr_historical_csv(
                     whatToShow="TRADES",
                     useRTH=False,
                     formatDate=2,
-                    keepUpToDate=False
+                    keepUpToDate=False,
+                    timeout=25
                 )
                 if bars:
                     df_b = util.df(bars)

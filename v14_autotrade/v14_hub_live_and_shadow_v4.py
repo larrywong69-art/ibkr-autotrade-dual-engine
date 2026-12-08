@@ -27,6 +27,8 @@ from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
 from ib_insync import IB, Contract, Future, MarketOrder, StopOrder
+# Telegram trade notifications (v14_telegram.py, same dir). Import is
+# optional: if the module is missing, self._tg stays None in __init__.
 
 
 # ==========================================
@@ -484,9 +486,58 @@ class V14LiveShadowHub:
         # not lose the fills already received.
         self._fills_path = self.state_path.parent / "v14_live_fills.json"
         self._live_order_roles: dict[int, str] = {}
+        # orderId -> trade et the order belongs to. Recorded at
+        # placement time: a fill can arrive AFTER the position
+        # flipped to a new trade (Dec 7 2026: the short's final
+        # exit fill arrived 1s after the new long opened and was
+        # wrongly tagged with the long's et, corrupting the long's
+        # amended PnL to -$728,698.75).
+        self._live_order_trade_et: dict[int, str] = {}
         self._live_fills: list[dict[str, Any]] = []
-        self._last_closed: Optional[dict[str, Any]] = None
+        # Closes awaiting fill amendment (usually 0 or 1; a list,
+        # not a single slot, so a pending amend is never lost when
+        # the next trade closes first).
+        self._pending_amends: list[dict[str, Any]] = []
         self._load_live_fills()
+
+        # Telegram trade notifications (optional). Token/ChatID come from
+        # ~/ibkr_paper_trading/.env (same file the V13 notifier uses), so a
+        # Hub version change never needs Telegram settings changed. If the
+        # module or the credentials are missing, notifications stay off
+        # and trading is unaffected.
+        self._tg = None
+        try:
+            from v14_telegram import TelegramHubNotifier
+            _tg_candidate = TelegramHubNotifier(log=self.logger)
+            if _tg_candidate.is_configured:
+                self._tg = _tg_candidate
+                self.logger.info("Telegram notifications enabled (trades=%s open=%s close=%s).",
+                                 _tg_candidate.notify_trades_enabled, _tg_candidate.notify_open_enabled,
+                                 _tg_candidate.notify_close_enabled)
+            else:
+                self.logger.info("Telegram notifications disabled (no Token/ChatID in shared .env).")
+        except Exception as e:
+            self.logger.warning("Telegram notifier init failed: %s", e)
+
+        # Live connection status for the dashboard (see _save_connection_status).
+        # Events fill in the history; ib.isConnected() is the live truth at
+        # every write. Never raised into trading code.
+        self._conn: dict[str, Any] = {
+            "connected": False,
+            "connected_since": None,
+            "last_disconnect_at": None,
+            "disconnect_count": 0,
+            "last_error": None,
+            "last_account_ok_at": None,
+            "last_equity_usd": None,
+        }
+        self._conn_path = Path(self.cfg["shadow_hub"]["leaderboard_json"]).with_name("v14_connection_status.json")
+
+        # Auto-reconnect (supervised restart, see _connection_watchdog).
+        _ar = self.cfg.get("ibkr", {}).get("auto_reconnect", {}) or {}
+        self._auto_reconnect_enabled = bool(_ar.get("enabled", True))
+        self._reconnect_grace_s = float(_ar.get("grace_s", 10))
+        self._watchdog_interval_s = 5.0
 
         # Shadow engines + persistent shadow_state.json restore
         self.shadow_state_path = Path(cfg["shadow_hub"].get("shadow_state_file", "shadow_state.json"))
@@ -572,10 +623,19 @@ class V14LiveShadowHub:
         if nl is None:
             return self.state["peak_equity"] or 30000.0
         if nl_ccy == "USD":
-            return nl
-        if fx:
-            return nl / fx
-        return nl / 7.8341
+            eq = nl
+        elif fx:
+            eq = nl / fx
+        else:
+            eq = nl / 7.8341
+        # A real NetLiquidation just arrived: the paper-account data path is
+        # live right now (socket up alone does not prove this).
+        try:
+            self._conn["last_account_ok_at"] = datetime.now(self.tz).isoformat()
+            self._conn["last_equity_usd"] = round(eq, 2)
+        except Exception:
+            pass
+        return eq
 
     def _load_live_fills(self) -> None:
         if not self._fills_path.exists():
@@ -583,11 +643,15 @@ class V14LiveShadowHub:
         try:
             data = json.loads(self._fills_path.read_text(encoding="utf-8"))
             self._live_order_roles = {int(k): v for k, v in data.get("order_roles", {}).items()}
+            self._live_order_trade_et = {int(k): v for k, v in data.get("order_trade_et", {}).items()}
             self._live_fills = data.get("fills", [])
-            self._last_closed = data.get("last_closed")
-            if self._live_fills or self._last_closed:
-                self.logger.info("Restored %d live fills (%s pending amend).",
-                                 len(self._live_fills), "1" if self._last_closed else "0")
+            pend = data.get("pending_amends")
+            if pend is None and data.get("last_closed"):
+                pend = [data["last_closed"]]  # pre-list format
+            self._pending_amends = pend or []
+            if self._live_fills or self._pending_amends:
+                self.logger.info("Restored %d live fills (%d pending amend).",
+                                 len(self._live_fills), len(self._pending_amends))
         except Exception as e:
             self.logger.error("Failed to load live fills: %s", e)
 
@@ -595,16 +659,33 @@ class V14LiveShadowHub:
         try:
             atomic_write_json(self._fills_path, {
                 "order_roles": {str(k): v for k, v in self._live_order_roles.items()},
-                "fills": self._live_fills, "last_closed": self._last_closed,
+                "order_trade_et": {str(k): v for k, v in self._live_order_trade_et.items()},
+                "fills": self._live_fills,
+                "pending_amends": self._pending_amends,
+                # last_closed kept for backward compat (most recent pending).
+                "last_closed": self._pending_amends[-1] if self._pending_amends else None,
             })
         except Exception as e:
             self.logger.error("Failed to save live fills: %s", e)
 
-    def _place_live_order(self, contract: Any, order: Any, role: str) -> Any:
-        """Place a live order and remember its role for fill tracking."""
+    def _place_live_order(self, contract: Any, order: Any, role: str, trade_et: str = "") -> Any:
+        """Place a live order and remember its role + trade for fill tracking.
+
+        trade_et must be the et of the trade this order belongs to (the
+        caller knows it). When omitted, the current position's et is used
+        (correct for EXIT orders placed while the position is open; ENTRY
+        orders must pass it explicitly because the position is not set
+        yet at placement time).
+        """
         trade = self.ib.placeOrder(contract, order)
         try:
-            self._live_order_roles[int(trade.order.orderId)] = role
+            oid = int(trade.order.orderId)
+            self._live_order_roles[oid] = role
+            et = trade_et
+            if not et:
+                pos = self.state.get("pos")
+                et = pos["et"] if pos else ""
+            self._live_order_trade_et[oid] = et
         except Exception:
             pass
         self._save_live_fills()
@@ -635,9 +716,26 @@ class V14LiveShadowHub:
             pass
         mult = 10 if sym == "ES" else 1  # MES-equivalent qty
         t = ex.time
+        # IBKR exec times arrive in UTC; the trade record (live CSV /
+        # dashboard / Telegram) is in ET, so convert at the source.
+        # Without this, _amend_trade_csv_row overwrites an ET exit_time
+        # with a UTC one and live/shadow closes show 5h apart.
+        if hasattr(t, "astimezone"):
+            try:
+                t = t.astimezone(self.tz)
+            except Exception:
+                pass
         tstr = t.isoformat() if hasattr(t, "isoformat") else str(t)
-        pos = self.state.get("pos")
-        trade_et = pos["et"] if pos else (self._last_closed or {}).get("et", "")
+        # Tag the fill by the ORDER it belongs to (recorded at placement).
+        # Never by the current position: a fill can arrive after the
+        # position flipped to a new trade, and tagging it with the new
+        # trade's et corrupts that trade's amendment (Dec 7 2026).
+        trade_et = self._live_order_trade_et.get(oid, "")
+        if not trade_et:
+            # Order placed before this fix (or restored without the map):
+            # fall back to the current position, as before.
+            pos = self.state.get("pos")
+            trade_et = pos["et"] if pos else (self._pending_amends[-1]["et"] if self._pending_amends else "")
         rec = {
             "execId": str(ex.execId), "orderId": oid, "role": role,
             "symbol": sym, "side": ex.side, "qty": int(ex.shares),
@@ -723,51 +821,78 @@ class V14LiveShadowHub:
                     self.logger.warning("PE-A DOWNGRADE -> PROBE (0.35x) | DD=%.2f%% ConsecLoss=%d", dd * 100, self.state["consec_global_loss"])
 
     def _maybe_amend_last_close(self) -> None:
-        """If the last closed trade's fills are complete, rewrite its CSV row
-        with real fill prices/PnL and fix the state win/loss counters."""
-        lc = self._last_closed
-        if not lc or self.state.get("pos") is not None:
-            return  # nothing to amend, or the trade is still open
-        et = lc["et"]
-        fills = [f for f in self._live_fills if f.get("trade_et") == et]
-        init_qty = int(lc["init_mes_eq"])
-        ent = [f for f in fills if f["role"] == "ENTRY"]
-        ext = [f for f in fills if f["role"] == "EXIT"]
-        ent_qty = sum(f["qty_mes_eq"] for f in ent)
-        ext_qty = sum(f["qty_mes_eq"] for f in ext)
-        if ent_qty < init_qty or ext_qty < init_qty:
-            return  # fills still arriving; wait
-        entry_vwap = sum(f["qty_mes_eq"] * f["price"] for f in ent) / ent_qty
-        exit_vwap = sum(f["qty_mes_eq"] * f["price"] for f in ext) / ext_qty
-        comm = sum(f["commission"] for f in fills)
-        pnl = 0.0
-        for f in fills:
-            sign = 1 if f["side"] == "BOT" else -1
-            pnl += -sign * f["qty_mes_eq"] * f["price"] * 5.0
-        real_pnl = round(pnl - comm, 2)
-        if not self._amend_trade_csv_row(et, entry_vwap, exit_vwap, real_pnl, fills):
-            self.logger.warning("LIVE amend: CSV row not found for %s", et)
-            return
-        model_pnl = float(lc["model_pnl"])
-        if model_pnl > 0:
-            self.state["wins"] -= 1; self.state["gross_win"] -= model_pnl
-        else:
-            self.state["losses"] -= 1; self.state["gross_loss"] -= (-model_pnl)
-        if real_pnl > 0:
-            self.state["wins"] += 1; self.state["gross_win"] += real_pnl
-        else:
-            self.state["losses"] += 1; self.state["gross_loss"] += (-real_pnl)
-        if (real_pnl > 0) != (model_pnl > 0) and "pre_pe_tier" in lc:
-            self.state["pe_tier"] = lc["pre_pe_tier"]
-            self.state["consec_global_loss"] = lc["pre_consec_global_loss"]
-            self._update_pe_on_close(real_pnl, float(lc.get("close_dd", 0.0)))
-        self._save_state()
-        self.logger.info("LIVE amend %s: entry %.2f exit %.2f pnl %.2f (model %.2f, comm %.2f)",
-                         et, entry_vwap, exit_vwap, real_pnl, model_pnl, comm)
-        self._last_closed = None
-        self._live_fills = [f for f in self._live_fills if f.get("trade_et") != et]
-        self._save_live_fills()
+        """If a closed trade's fills are complete, rewrite its CSV row
+        with real fill prices/PnL and fix the state win/loss counters.
 
+        Amends are scoped by trade_et, so this may run while a NEW
+        position is already open (fills for the two trades never mix).
+        Pending closes are kept in a list so one is never lost when the
+        next trade closes first.
+        """
+        if not self._pending_amends:
+            return
+        for lc in list(self._pending_amends):
+            et = lc["et"]
+            fills = [f for f in self._live_fills if f.get("trade_et") == et]
+            init_qty = int(lc["init_mes_eq"])
+            ent = [f for f in fills if f["role"] == "ENTRY"]
+            ext = [f for f in fills if f["role"] == "EXIT"]
+            ent_qty = sum(f["qty_mes_eq"] for f in ent)
+            ext_qty = sum(f["qty_mes_eq"] for f in ext)
+            if ent_qty < init_qty or ext_qty < init_qty:
+                continue  # fills still arriving; wait
+            entry_vwap = sum(f["qty_mes_eq"] * f["price"] for f in ent) / ent_qty
+            exit_vwap = sum(f["qty_mes_eq"] * f["price"] for f in ext) / ext_qty
+            comm = sum(f["commission"] for f in fills)
+            pnl = 0.0
+            for f in fills:
+                sign = 1 if f["side"] == "BOT" else -1
+                pnl += -sign * f["qty_mes_eq"] * f["price"] * 5.0
+            real_pnl = round(pnl - comm, 2)
+            if not self._amend_trade_csv_row(et, entry_vwap, exit_vwap, real_pnl, fills):
+                self.logger.warning("LIVE amend: CSV row not found for %s", et)
+                continue
+            model_pnl = float(lc["model_pnl"])
+            if model_pnl > 0:
+                self.state["wins"] -= 1; self.state["gross_win"] -= model_pnl
+            else:
+                self.state["losses"] -= 1; self.state["gross_loss"] -= (-model_pnl)
+            if real_pnl > 0:
+                self.state["wins"] += 1; self.state["gross_win"] += real_pnl
+            else:
+                self.state["losses"] += 1; self.state["gross_loss"] += (-real_pnl)
+            if (real_pnl > 0) != (model_pnl > 0) and "pre_pe_tier" in lc:
+                self.state["pe_tier"] = lc["pre_pe_tier"]
+                self.state["consec_global_loss"] = lc["pre_consec_global_loss"]
+                self._update_pe_on_close(real_pnl, float(lc.get("close_dd", 0.0)))
+            self._save_state()
+            self.logger.info("LIVE amend %s: entry %.2f exit %.2f pnl %.2f (model %.2f, comm %.2f)",
+                             et, entry_vwap, exit_vwap, real_pnl, model_pnl, comm)
+            # Telegram close notification with REAL fill prices (dynamic text:
+            # version/strategy come from config at runtime, never hardcoded).
+            # If a model-price notice already went out (stale-close fallback),
+            # only send a correction when the real PnL differs by > $5.
+            try:
+                tg = getattr(self, "_tg", None)
+                if tg is not None:
+                    _base = dict(version=str(self.cfg.get("version", "")),
+                                 live_name=str(self.cfg.get("live_v14_0_o", {}).get("name", "V14.0_O")),
+                                 sub=lc["sub"], side=int(lc["side"]),
+                                 mes_eq_qty=int(init_qty),
+                                 entry_px=float(entry_vwap), exit_px=float(exit_vwap),
+                                 pnl=float(real_pnl), commission=float(comm),
+                                 reason=str(lc["reason"]), exit_time=str(lc["exit_time"]),
+                                 equity=float(self._get_equity()))
+                    if lc.get("tg_notified"):
+                        if abs(real_pnl - float(lc.get("model_pnl", real_pnl))) > 5.0:
+                            tg.notify_close_correction(model_pnl=float(lc["model_pnl"]), **_base)
+                    else:
+                        tg.notify_close(price_source="fill", **_base)
+            except Exception as e:
+                self.logger.warning("Telegram close notify failed: %s", e)
+            self._pending_amends.remove(lc)
+            self._live_fills = [f for f in self._live_fills if f.get("trade_et") != et]
+        self._save_live_fills()
     def _record_live_close(self, ts: datetime, exit_px: float, reason: str) -> None:
         pos = self.state["pos"]
         if not pos:
@@ -801,7 +926,7 @@ class V14LiveShadowHub:
         # (SL closes: fills already arrived, so the amend runs at once;
         #  Hub-initiated closes: exit fills arrive seconds after the
         #  orders are placed, the amend lands in _on_exec_details.)
-        self._last_closed = {
+        self._pending_amends.append({
             "et": pos["et"], "sub": pos["sub"], "side": pos["side"],
             "init_mes_eq": pos["init_es"] * 10 + pos["init_mes"],
             "model_pnl": est_pnl, "model_entry": pos["entry"],
@@ -810,9 +935,199 @@ class V14LiveShadowHub:
             "pre_pe_tier": pre_pe_tier,
             "pre_consec_global_loss": pre_consec_global_loss,
             "close_dd": dd,
-        }
+        })
         self._save_live_fills()
         self._maybe_amend_last_close()
+
+    # ---- Live connection status (dashboard) ----
+    def _watchdog_check(self, now: datetime) -> bool:
+        """Return True when the process should exit for a supervised restart:
+        the API socket has been down for longer than the reconnect grace.
+        Never raises. Pure check (no exit, no Telegram) so tests can call it."""
+        try:
+            if not self._auto_reconnect_enabled:
+                return False
+            try:
+                connected = bool(self.ib.isConnected())
+            except Exception:
+                connected = False
+            if connected:
+                return False
+            last = self._conn.get("last_disconnect_at")
+            if not last:
+                # Socket down but no disconnect event fired: stamp it and
+                # wait out the grace before deciding.
+                self._conn["last_disconnect_at"] = now.isoformat()
+                try:
+                    self._save_connection_status()
+                except Exception:
+                    pass
+                return False
+            try:
+                down_s = (now - datetime.fromisoformat(str(last))).total_seconds()
+            except Exception:
+                return False
+            return down_s >= self._reconnect_grace_s
+        except Exception as e:
+            self.logger.warning("Watchdog check failed: %s", e)
+            return False
+
+    def _connection_watchdog(self) -> None:
+        """Daemon thread: if the API socket stays down past the grace, exit
+        so systemd restarts the Hub (proven startup path). The async
+        disconnect Telegram gets the grace period to send before we exit."""
+        while True:
+            try:
+                time.sleep(self._watchdog_interval_s)
+                if self._watchdog_check(datetime.now(self.tz)):
+                    self.logger.warning(
+                        "IBKR API down for >= %.0fs; exiting for supervised restart "
+                        "(systemd restarts in 15s).", self._reconnect_grace_s)
+                    try:
+                        self._save_connection_status()
+                    except Exception:
+                        pass
+                    time.sleep(1.0)  # last chance for the async Telegram send
+                    os._exit(3)
+            except Exception as e:
+                self.logger.warning("Connection watchdog error: %s", e)
+
+    def _on_ib_connected(self) -> None:
+        """ib_insync connectedEvent: socket (re)connected."""
+        try:
+            now = datetime.now(self.tz)
+            self._conn["connected"] = True
+            self._conn["connected_since"] = now.isoformat()
+            self.logger.info("IBKR API connected (Gateway %s:%s).",
+                             self.cfg["ibkr"].get("host"), self.cfg["ibkr"].get("port"))
+            self._save_connection_status()
+        except Exception as e:
+            self.logger.warning("Connect handler failed: %s", e)
+
+    def _on_ib_disconnected(self) -> None:
+        """ib_insync disconnectedEvent: API socket dropped. The dashboard
+        shows this immediately, the disconnect Telegram is queued, and the
+        connection watchdog exits the process after the grace so systemd
+        restarts the Hub (supervised auto-reconnect)."""
+        try:
+            now = datetime.now(self.tz)
+            self._conn["connected"] = False
+            self._conn["last_disconnect_at"] = now.isoformat()
+            self._conn["disconnect_count"] = int(self._conn.get("disconnect_count") or 0) + 1
+            self.logger.warning("IBKR API disconnected (count=%d).", self._conn["disconnect_count"])
+            self._tg_notify_connection("disconnected", f"斷線第 {self._conn['disconnect_count']} 次")
+            self._save_connection_status()
+        except Exception as e:
+            self.logger.warning("Disconnect handler failed: %s", e)
+
+    def _on_ib_error(self, reqId: int, errorCode: int, errorString: str, contract: Any) -> None:
+        """ib_insync errorEvent. Only connectivity codes (100/101/102/1100/
+        1101/1102) touch the status; everything else is ignored here (the
+        hub already logs it elsewhere)."""
+        try:
+            now = datetime.now(self.tz)
+            if errorCode in (100, 101, 102, 1100, 1101, 1102):
+                self._conn["last_error"] = {
+                    "code": int(errorCode),
+                    "msg": str(errorString)[:200],
+                    "at": now.isoformat(),
+                }
+            if errorCode in (1101, 1102):
+                self._conn["connected"] = True
+                if not self._conn.get("connected_since"):
+                    self._conn["connected_since"] = now.isoformat()
+                self.logger.info("IBKR connectivity restored (error %d).", errorCode)
+                self._tg_notify_connection("restored", f"錯誤 {errorCode} • 斷線第 {int(self._conn.get('disconnect_count') or 0)} 次後恢復")
+            if errorCode == 1100:
+                self._conn["connected"] = False
+                if not self._conn.get("last_disconnect_at"):
+                    self._conn["last_disconnect_at"] = now.isoformat()
+            if errorCode in (1100, 1101, 1102):
+                self._save_connection_status()
+        except Exception as e:
+            self.logger.warning("IB error handler failed: %s", e)
+
+    def _connection_status(self) -> dict[str, Any]:
+        """Build the dashboard connection-status payload. The live socket
+        check is the truth for 'connected'; the event cache supplies the
+        history (since / last disconnect / count)."""
+        ic = self.cfg["ibkr"]
+        now = datetime.now(self.tz)
+        try:
+            live_connected = bool(self.ib.isConnected())
+        except Exception:
+            live_connected = False
+        connected = live_connected
+        if connected and not self._conn.get("connected_since"):
+            self._conn["connected_since"] = now.isoformat()
+        if not connected and self._conn.get("connected") and not self._conn.get("last_disconnect_at"):
+            self._conn["last_disconnect_at"] = now.isoformat()
+        self._conn["connected"] = connected
+        last_ok = self._conn.get("last_account_ok_at")
+        acct_ok = False
+        acct_age_s = None
+        if last_ok:
+            try:
+                acct_age_s = (now - datetime.fromisoformat(str(last_ok))).total_seconds()
+                acct_ok = bool(connected and acct_age_s is not None and acct_age_s <= 600)
+            except Exception:
+                acct_ok = False
+        last_bar = None
+        try:
+            b5 = getattr(self, "b5", None)
+            if isinstance(b5, dict) and b5.get("k") is not None:
+                last_bar = b5["k"].isoformat()
+        except Exception:
+            last_bar = None
+        return {
+            "updated_at_et": now.isoformat(),
+            "hub_version": str(self.cfg.get("version", "")),
+            "gateway": {
+                "host": str(ic.get("host", "127.0.0.1")),
+                "port": int(ic.get("port", 4004)),
+                "connected": connected,
+                "connected_since_et": self._conn.get("connected_since"),
+                "last_disconnect_at_et": self._conn.get("last_disconnect_at"),
+                "disconnect_count": int(self._conn.get("disconnect_count") or 0),
+                "last_error": self._conn.get("last_error"),
+            },
+            "paper_account": {
+                "account_id": str(ic.get("account_id", "")),
+                "connected": acct_ok,
+                "equity_usd": self._conn.get("last_equity_usd"),
+                "last_update_at_et": last_ok,
+                "last_update_age_s": (round(acct_age_s) if acct_age_s is not None else None),
+            },
+            "data_feed": {
+                "last_5m_bar_et": last_bar,
+            },
+        }
+
+    def _tg_notify_connection(self, event: str, detail: str = "") -> None:
+        """Telegram 連線事件通知 (never raises, never blocks trading).
+        Only fires on real transitions: disconnect / restore / startup connect."""
+        try:
+            tg = getattr(self, "_tg", None)
+            if tg is None:
+                return
+            now_et = datetime.now(self.tz)
+            now_hkt = now_et.astimezone(ZoneInfo("Asia/Hong_Kong"))
+            tg.notify_connection(
+                event=event,
+                version=str(self.cfg.get("version", "")),
+                live_name=str(self.cfg.get("live_v14_0_o", {}).get("name", "")),
+                when_et=now_et.strftime("%m-%d %H:%M"),
+                when_hkt=now_hkt.strftime("%m-%d %H:%M"),
+                detail=detail,
+            )
+        except Exception as e:
+            self.logger.warning("Telegram connection notify failed: %s", e)
+
+    def _save_connection_status(self) -> None:
+        try:
+            atomic_write_json(self._conn_path, self._connection_status())
+        except Exception as e:
+            self.logger.warning("Failed to save connection status: %s", e)
 
     def _write_telemetry(self, ts: datetime, f5: Optional[dict[str, Any]], price: float) -> None:
         """Display-only V14 decision telemetry (5M features, S1/S3 diagnosis,
@@ -876,6 +1191,8 @@ class V14LiveShadowHub:
         }
         out = Path(str(Path(self.cfg["shadow_hub"]["leaderboard_json"]).with_name("v14_telemetry.json")))
         atomic_write_json(out, tele)
+        # Keep the dashboard connection file fresh on the same 5M cadence.
+        self._save_connection_status()
 
     def _write_v14_trades(self, price: float) -> None:
         """Display-only latest 10 V14 pairs (live + shadows): closed pairs from
@@ -951,9 +1268,41 @@ class V14LiveShadowHub:
                 if (now_et.weekday() < 5 and now_et.hour >= 17
                         and self.state.get("last_export_date") != now_et.strftime("%Y-%m-%d")):
                     self.export_daily_report_to_drive(now_et)
+                self._tg_maybe_notify_stale_close(now_et)
             except Exception as e:
                 self.logger.error("Daily export timer error: %s", e)
 
+    def _tg_maybe_notify_stale_close(self, now_et: datetime) -> None:
+        """Fallback: if a close's fills never complete, notify once with
+        model prices (flagged as such) instead of staying silent forever.
+        Runs on the existing 60s timer tick; never raises."""
+        try:
+            tg = getattr(self, "_tg", None)
+            if tg is None:
+                return
+            for lc in list(self._pending_amends):
+                if lc.get("tg_notified"):
+                    continue
+                try:
+                    exit_dt = datetime.fromisoformat(str(lc["exit_time"]))
+                except Exception:
+                    continue
+                if exit_dt.tzinfo is None:
+                    exit_dt = exit_dt.replace(tzinfo=self.tz)
+                if (now_et - exit_dt).total_seconds() < 180:
+                    continue
+                tg.notify_close(version=str(self.cfg.get("version", "")),
+                                live_name=str(self.cfg.get("live_v14_0_o", {}).get("name", "V14.0_O")),
+                                sub=lc["sub"], side=int(lc["side"]),
+                                mes_eq_qty=int(lc["init_mes_eq"]),
+                                entry_px=float(lc["model_entry"]), exit_px=float(lc["model_exit"]),
+                                pnl=float(lc["model_pnl"]), commission=0.0,
+                                reason=str(lc["reason"]), exit_time=str(lc["exit_time"]),
+                                equity=float(self._get_equity()), price_source="model")
+                lc["tg_notified"] = True
+            self._save_live_fills()
+        except Exception as e:
+            self.logger.warning("Telegram stale-close check failed: %s", e)
     def export_daily_report_to_drive(self, now_et: datetime) -> None:
         dc = self.cfg.get("daily_drive_export", {})
         if not dc.get("enabled", False):
@@ -1038,16 +1387,17 @@ class V14LiveShadowHub:
                 # NOTE: contracts from positions() are already qualified; do NOT call
                 # qualifyContracts() here (blocking call, throws inside callbacks).
                 act = "SELL" if p.position > 0 else "BUY"
-                self._place_live_order(p.contract, MarketOrder(act, abs(int(p.position)), outsideRth=True, tif="DAY"), "EXIT")
+                self._place_live_order(p.contract, MarketOrder(act, abs(int(p.position)), outsideRth=True, tif="DAY"), "EXIT",
+                                      trade_et=(self.state["pos"]["et"] if self.state.get("pos") else ""))
         self._record_live_close(ts, ref_px or (self.state["pos"]["entry"] if self.state["pos"] else 0.0), reason)
 
-    def _live_place_stop(self, side: int, es_q: int, mes_q: int, sl_px: float) -> None:
+    def _live_place_stop(self, side: int, es_q: int, mes_q: int, sl_px: float, trade_et: str = "") -> None:
         act = "SELL" if side == 1 else "BUY"
         sl = snap_tick(sl_px)
         if es_q > 0:
-            self._place_live_order(self.es_c, StopOrder(act, es_q, sl, outsideRth=True, tif="DAY"), "EXIT")
+            self._place_live_order(self.es_c, StopOrder(act, es_q, sl, outsideRth=True, tif="DAY"), "EXIT", trade_et=trade_et)
         if mes_q > 0:
-            self._place_live_order(self.mes_c, StopOrder(act, mes_q, sl, outsideRth=True, tif="DAY"), "EXIT")
+            self._place_live_order(self.mes_c, StopOrder(act, mes_q, sl, outsideRth=True, tif="DAY"), "EXIT", trade_et=trade_et)
 
     def _live_manage_bar(self, ts: datetime, h: float, l: float, c: float) -> None:
         pos = self.state["pos"]
@@ -1081,9 +1431,9 @@ class V14LiveShadowHub:
                 es_c = 1
             closed_eqv = es_c * 10 + mes_c
             if es_c > 0:
-                self._place_live_order(self.es_c, MarketOrder(act, es_c, outsideRth=True, tif="DAY"), "EXIT"); pos["rem_es"] -= es_c
+                self._place_live_order(self.es_c, MarketOrder(act, es_c, outsideRth=True, tif="DAY"), "EXIT", trade_et=pos["et"]); pos["rem_es"] -= es_c
             if mes_c > 0:
-                self._place_live_order(self.mes_c, MarketOrder(act, mes_c, outsideRth=True, tif="DAY"), "EXIT"); pos["rem_mes"] -= mes_c
+                self._place_live_order(self.mes_c, MarketOrder(act, mes_c, outsideRth=True, tif="DAY"), "EXIT", trade_et=pos["et"]); pos["rem_mes"] -= mes_c
             pos["realized_pnl"] = pos.get("realized_pnl", 0.0) + (px_ref - pos["entry"]) * side * closed_eqv * 5.0 - calc_comm(closed_eqv)
             self.logger.info("V14.0_O %s partial close: ES=%d MES=%d", tag, es_c, mes_c)
 
@@ -1092,13 +1442,13 @@ class V14LiveShadowHub:
             pos["tp1_hit"] = True
             pos["sl"] = snap_tick(pos["entry"] + side * self.cfg["live_v14_0_o"]["tp1_sl_r_offset"] * pos["r"])
             if pos["rem_es"] + pos["rem_mes"] > 0:
-                self._live_place_stop(side, pos["rem_es"], pos["rem_mes"], pos["sl"])
+                self._live_place_stop(side, pos["rem_es"], pos["rem_mes"], pos["sl"], pos["et"])
             self._save_state()
         if pos["rem_es"] + pos["rem_mes"] > 0 and not pos["tp2_hit"] and ((h >= pos["tp2"]) if side == 1 else (l <= pos["tp2"])):
             close_part(max(1, init_eqv // 3), pos["tp2"], "TP2")
             pos["tp2_hit"] = True
             if pos["rem_es"] + pos["rem_mes"] > 0:
-                self._live_place_stop(side, pos["rem_es"], pos["rem_mes"], pos["sl"])
+                self._live_place_stop(side, pos["rem_es"], pos["rem_mes"], pos["sl"], pos["et"])
             self._save_state()
         if pos["rem_es"] + pos["rem_mes"] > 0 and ((h >= pos["tp3"]) if side == 1 else (l <= pos["tp3"])):
             self._live_flatten(ts, pos["tp3"], "TP3_COMPLETE")
@@ -1127,17 +1477,16 @@ class V14LiveShadowHub:
         mes_q = tot_mes % 10 if lc["auto_route_10mes_to_1es"] else tot_mes
         act = "BUY" if side == 1 else "SELL"
         if es_q > 0:
-            self._place_live_order(self.es_c, MarketOrder(act, es_q, outsideRth=True, tif="DAY"), "ENTRY")
+            self._place_live_order(self.es_c, MarketOrder(act, es_q, outsideRth=True, tif="DAY"), "ENTRY", trade_et=ts.isoformat())
         if mes_q > 0:
-            self._place_live_order(self.mes_c, MarketOrder(act, mes_q, outsideRth=True, tif="DAY"), "ENTRY")
+            self._place_live_order(self.mes_c, MarketOrder(act, mes_q, outsideRth=True, tif="DAY"), "ENTRY", trade_et=ts.isoformat())
         sl_px = snap_tick(mkt_px - side * r_dist)
-        self._live_place_stop(side, es_q, mes_q, sl_px)
+        self._live_place_stop(side, es_q, mes_q, sl_px, ts.isoformat())
         tps = lc["tp_r_levels"]
         # Fresh trade: drop fills from older trades, but keep any fills
-        # still awaiting amendment for the just-closed trade.
+        # still awaiting amendment for just-closed trades.
         keep_et = {ts.isoformat()}
-        if self._last_closed:
-            keep_et.add(self._last_closed["et"])
+        keep_et.update(lc["et"] for lc in self._pending_amends)
         self._live_fills = [f for f in self._live_fills if f.get("trade_et") in keep_et]
         self._save_live_fills()
         self.state["pos"] = {
@@ -1150,6 +1499,20 @@ class V14LiveShadowHub:
             "tp1_hit": False, "tp2_hit": False
         }
         self._save_state()
+        # Telegram open notification (dynamic text from config at runtime).
+        try:
+            tg = getattr(self, "_tg", None)
+            if tg is not None:
+                _pos = self.state["pos"]
+                tg.notify_open(version=str(self.cfg.get("version", "")),
+                               live_name=str(self.cfg.get("live_v14_0_o", {}).get("name", "V14.0_O")),
+                               sub=sub, side=int(side), es_q=int(es_q), mes_q=int(mes_q),
+                               entry_px=float(mkt_px), sl_px=float(sl_px),
+                               tp1=float(_pos["tp1"]), tp2=float(_pos["tp2"]), tp3=float(_pos["tp3"]),
+                               pe_tier=self._pe_tier_label(), equity=float(eq),
+                               time_str=ts.isoformat())
+        except Exception as e:
+            self.logger.warning("Telegram open notify failed: %s", e)
         self.logger.info("LIVE V14.0_O OPEN %s %s | ES=%d MES=%d @ ~%.2f SL=%.2f", sub, act, es_q, mes_q, mkt_px, sl_px)
 
     def _on_closed_5m_bar(self, ts: datetime, o: float, h: float, l: float, c: float) -> None:
@@ -1258,6 +1621,14 @@ class V14LiveShadowHub:
     def start(self) -> None:
         ic = self.cfg["ibkr"]
         self.ib.connect(ic["host"], ic["port"], clientId=ic["client_id"])
+        # Connection-status events for the dashboard (no trading impact).
+        self.ib.connectedEvent += self._on_ib_connected
+        self.ib.disconnectedEvent += self._on_ib_disconnected
+        self.ib.errorEvent += self._on_ib_error
+        self._conn["connected"] = True
+        self._conn["connected_since"] = datetime.now(self.tz).isoformat()
+        self._save_connection_status()
+        self._tg_notify_connection("connected", "Hub 啟動並已連線 Gateway")
         # Subscribe to the streaming account summary so _get_equity() can read
         # the local accountValues() cache inside event callbacks without a
         # blocking call (see _get_equity note).
@@ -1276,6 +1647,10 @@ class V14LiveShadowHub:
         except Exception as e:
             self.logger.error("Pending fill amend failed: %s", e)
         threading.Thread(target=self._daily_export_loop, daemon=True).start()
+        threading.Thread(target=self._connection_watchdog, daemon=True).start()
+        self.logger.info("Connection watchdog started (auto-reconnect %s, grace %.0fs).",
+                         "enabled" if self._auto_reconnect_enabled else "disabled",
+                         self._reconnect_grace_s)
         self.logger.info("V14 Hub v4 ACTIVE (PE-A Progressive Exposure + Every-5M Sync + shadow_state.json + Daily ET 17:00 Drive Export).")
         self.ib.run()
 

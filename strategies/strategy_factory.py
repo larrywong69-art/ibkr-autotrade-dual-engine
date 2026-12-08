@@ -13,7 +13,77 @@ AutoTrade 量化策略工廠 (Strategy Factory & Registry)
 6. V10.0-Compound: 100 輪演化階梯複利高回報版 (Compound Growth Champion)
 """
 
-from typing import Dict, Any, List
+import os
+import json
+import re
+from typing import Dict, Any, List, Optional
+
+STRATEGY_STORE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "strategy_store.json")
+BUILTIN_ORDERED_KEYS = ["v14.0", "v13.0", "v12.1", "v11.1", "v10.0", "v9.9", "v10.0-compound", "v9.3"]
+
+V14_0_CONFIG = {
+    "id": "v14.0",
+    "version": "14.0-O-v4-PE",
+    "name": "V14.0_O — S1箱體＋S3乖離回歸＋PE-A漸進風險旗艦版",
+    "color": "#a855f7",
+    "stage": "🚀 V14.0_O 實盤 (PE-A 漸進風險 0.35x/0.65x/1.00x ＋ 6h時限)",
+    "description": "最新 V14 引擎：S1 16H箱體反彈 ＋ S3 均值回歸 (自相關 AC<=-0.01 + 日線牛熊過濾) ＋ PE-A 三階漸進曝險風控 (0.35x -> 0.65x -> 1.00x) ＋ TP 1.4/2.4/3.5R ＋ 6h 時間止損 ＋ 避 ET 16-20 黑洞",
+    "trend_mode": "4H_LOCK",
+    "tp1_r": 1.40,
+    "tp2_r": 2.40,
+    "runner_r": 3.50,
+    "sl_atr": 1.00,
+    "min_sl_pts": 3.0,
+    "r2_max_adx_filter": 22.0,
+    "min_box_width_atr": 2.5,
+    "allowed_rules": ["S1_BOX_REV", "S3_EXT_FADE"],
+    "trailing_runner": True,
+    "edge_mult": 0.0,
+    "risk_pct_per_trade": 0.005,
+    "max_micro_contracts_cap": 60,
+    "auto_upgrade_to_full_contract": True,
+    "full_contract_ratio": 10,
+    "full_contract_symbol": "ES",
+    "skip_et_hours": [16, 17, 18, 19, 20],
+    "max_hold_hours": 6.0,
+    "tp1_reduce_sl_r": -0.20,
+}
+
+V13_0_CONFIG = {
+    "id": "v13.0",
+    "version": "13.0-OFFICIAL (V13.0-2A)",
+    "name": "V13.0 正式定版 — 三引擎優先權調度 (S2>S1>S3-F) 單倉旗艦版",
+    "color": "#06b6d4",
+    "stage": "👑 V13.0 正式定版 (三引擎 S2+S1+S3-F ＋ 60口硬鎖 ＋ CAGR 72.5%)",
+    "description": "10年 5M 實證：V12.1 雙系統 ＋ 新增 S3-F (高 ADX>22 趨勢衰竭與乖離回歸) 填補高波動空窗 ＋ 1.5/2.8/4.0R ＋ 36h 時間止損 ＋ 避 ET 16-19 黑洞 (CAGR 72.46%, MDD 7.45%, Sharpe 4.35)",
+    "trend_mode": "4H_LOCK",
+    "tp1_r": 1.50,
+    "tp2_r": 2.80,
+    "runner_r": 4.00,
+    "sl_atr": 1.20,
+    "s1_sl_atr": 1.20,
+    "s2_sl_atr": 1.30,
+    "s3_sl_atr": 1.30,
+    "min_sl_pct": 0.0025,
+    "r2_max_adx_filter": 22.0,
+    "min_box_width_atr": 2.5,
+    "allowed_rules": ["S2_PANIC", "S1_BOX", "S3F_EXH", "S3F_EXT"],
+    "trailing_runner": True,
+    "edge_mult": 0.0,
+    "risk_pct_per_trade": 0.01,
+    "max_micro_contracts_cap": 60,
+    "auto_upgrade_to_full_contract": True,
+    "full_contract_ratio": 10,
+    "full_contract_symbol": "ES",
+    "skip_et_hours": [16, 17, 18, 19],
+    "max_hold_hours": 36.0,
+    "skip_asia_short": True,
+    "delay_breakeven_to_tp2": True,
+    "tp1_reduce_sl_r": -0.20,
+    "min_sl_golden": {"MES": 7.0, "MNQ": 28.0},
+    "min_sl_offpeak": {"MES": 5.5, "MNQ": 22.0},
+    "be_buffer_pts": {"MES": 0.75, "MNQ": 1.50},
+}
 
 try:
     from strategies.v12_1 import CONFIG as V12_1_CONFIG
@@ -235,6 +305,19 @@ except ImportError:
 
 # 核心策略配置庫：僅保留最新確認之核心版本
 STRATEGY_REGISTRY: Dict[str, Dict[str, Any]] = {
+    # V14.0_O 5M S1+S3 + PE-A 漸進風險旗艦版
+    "v14.0": V14_0_CONFIG,
+    "v14_0": V14_0_CONFIG,
+    "v14.0_o": V14_0_CONFIG,
+    "v14_0_o": V14_0_CONFIG,
+
+    # V13.0 正式定版 (三引擎優先權調度 S2 > S1 > S3-F)
+    "v13.0": V13_0_CONFIG,
+    "v13_0": V13_0_CONFIG,
+    "v13.0_official": V13_0_CONFIG,
+    "v13_0_official": V13_0_CONFIG,
+    "v13.0-official": V13_0_CONFIG,
+
     # 0. V12.1 全天候雙系統高周轉正式版 (Official Production Champion V12.1-D)
     "v12.1": V12_1_CONFIG,
     "v12_1": V12_1_CONFIG,
@@ -322,25 +405,211 @@ STRATEGY_REGISTRY: Dict[str, Dict[str, Any]] = {
 }
 
 
+def load_strategy_store() -> Dict[str, Any]:
+    """讀取動態策略存儲檔 (custom_strategies & hidden_builtins)"""
+    default_store = {"custom_strategies": {}, "hidden_builtins": []}
+    if not os.path.exists(STRATEGY_STORE_PATH):
+        return default_store
+    try:
+        with open(STRATEGY_STORE_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return default_store
+        if not isinstance(data.get("custom_strategies"), dict):
+            data["custom_strategies"] = {}
+        if not isinstance(data.get("hidden_builtins"), list):
+            data["hidden_builtins"] = []
+        return data
+    except Exception:
+        return default_store
+
+
+def save_strategy_store(store: Dict[str, Any]) -> None:
+    """寫入動態策略存儲檔"""
+    with open(STRATEGY_STORE_PATH, "w", encoding="utf-8") as f:
+        json.dump(store, f, ensure_ascii=False, indent=2)
+
+
+def _sync_custom_strategies_into_registry() -> None:
+    """將自訂策略載入 STRATEGY_REGISTRY"""
+    store = load_strategy_store()
+    for sid, cfg in store.get("custom_strategies", {}).items():
+        if isinstance(cfg, dict):
+            STRATEGY_REGISTRY[sid.lower().strip()] = cfg
+
+
 def get_strategy_config(strategy_id: str) -> Dict[str, Any]:
     """獲取指定策略配置"""
+    _sync_custom_strategies_into_registry()
     s_id = strategy_id.lower().strip()
     if s_id in STRATEGY_REGISTRY:
         return STRATEGY_REGISTRY[s_id]
     raise ValueError(f"未知的策略代號: {strategy_id}。支援清單: {list(STRATEGY_REGISTRY.keys())}")
 
 
-def list_strategies() -> List[Dict[str, Any]]:
-    """列出所有註冊的策略元資料（去重別名，嚴格按版本排序）"""
+def list_strategies(include_hidden: bool = False) -> List[Dict[str, Any]]:
+    """列出所有啟用中的策略元資料（含內建未隱藏策略與自訂策略）"""
+    _sync_custom_strategies_into_registry()
+    store = load_strategy_store()
+    hidden = set(str(x).lower().strip() for x in store.get("hidden_builtins", []))
+    custom_map = store.get("custom_strategies", {})
+
     seen = set()
     result = []
-    # 按照優先順序輸出：v12.1, v11.1, v10.0, v9.9, v9.3, v10.0-compound
-    ordered_keys = ["v12.1", "v11.1", "v10.0", "v9.9", "v9.3", "v10.0-compound"]
-    for k in ordered_keys:
+
+    for k in BUILTIN_ORDERED_KEYS:
+        if not include_hidden and k.lower() in hidden:
+            continue
         if k in STRATEGY_REGISTRY:
-            s = STRATEGY_REGISTRY[k]
-            sid = s.get("id")
+            s = dict(STRATEGY_REGISTRY[k])
+            sid = s.get("id", k)
             if sid and sid not in seen:
                 seen.add(sid)
+                s["is_builtin"] = True
+                s["is_custom"] = False
                 result.append(s)
+
+    for sid, cfg in custom_map.items():
+        if isinstance(cfg, dict) and sid not in seen:
+            s = dict(cfg)
+            s["id"] = sid
+            s["is_builtin"] = False
+            s["is_custom"] = True
+            seen.add(sid)
+            result.append(s)
+
     return result
+
+
+def get_hidden_builtins() -> List[str]:
+    """取得被使用者隱藏/刪除的內建策略 ID"""
+    store = load_strategy_store()
+    return list(store.get("hidden_builtins", []))
+
+
+def add_custom_strategy(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """新增自訂量化策略並持久化"""
+    raw_name = str(payload.get("name", "")).strip()
+    if not raw_name:
+        raise ValueError("策略名稱不可為空")
+
+    raw_id = str(payload.get("id", "")).strip().lower()
+    if not raw_id:
+        slug = re.sub(r"[^a-z0-9_]+", "_", raw_name.lower()).strip("_")
+        raw_id = f"custom_{slug}" if slug else "custom_strat"
+    else:
+        raw_id = re.sub(r"[^a-z0-9._-]+", "_", raw_id)
+
+    store = load_strategy_store()
+    if raw_id in STRATEGY_REGISTRY or raw_id in store["custom_strategies"]:
+        # 若 ID 衝突則自動附加序號
+        idx = 2
+        while f"{raw_id}_{idx}" in STRATEGY_REGISTRY or f"{raw_id}_{idx}" in store["custom_strategies"]:
+            idx += 1
+        raw_id = f"{raw_id}_{idx}"
+
+    template = str(payload.get("base_template", "S1_S2_DUAL")).upper().strip()
+    if template not in ("S1_S2_DUAL", "S1_BOX", "R1_R2_HYBRID", "R1_TREND", "R2_BOX"):
+        template = "S1_S2_DUAL"
+
+    allowed_rules = ["S1_V11_1_BOX", "S2_S2_1_PANIC", "R2"]
+    if template == "S1_BOX":
+        allowed_rules = ["S1_V11_1_BOX", "R2"]
+    elif template == "R1_R2_HYBRID":
+        allowed_rules = ["R1", "R2"]
+    elif template == "R1_TREND":
+        allowed_rules = ["R1"]
+    elif template == "R2_BOX":
+        allowed_rules = ["R2"]
+
+    tp1_r = max(0.3, float(payload.get("tp1_r", 1.5)))
+    tp2_r = max(tp1_r + 0.1, float(payload.get("tp2_r", 2.8)))
+    runner_r = max(tp2_r + 0.1, float(payload.get("runner_r", 4.0)))
+    sl_atr = max(0.3, float(payload.get("sl_atr", 1.2)))
+    risk_pct = max(0.001, min(0.10, float(payload.get("risk_pct_per_trade", 0.01))))
+    max_cap = max(1, min(200, int(payload.get("max_micro_contracts_cap", 60))))
+    max_hold = max(0.0, float(payload.get("max_hold_hours", 36.0)))
+    tp1_reduce_r = max(0.0, float(payload.get("tp1_reduce_sl_r", 0.20)))
+    r2_max_adx = max(5.0, float(payload.get("r2_max_adx_filter", 22.0)))
+    min_box_w = max(0.5, float(payload.get("min_box_width_atr", 2.5)))
+
+    cfg = {
+        "id": raw_id,
+        "version": "CUSTOM",
+        "name": raw_name,
+        "color": str(payload.get("color", "#ec4899")).strip() or "#ec4899",
+        "stage": str(payload.get("stage", "")).strip() or f"✨ 自訂策略 ({template})",
+        "description": str(payload.get("description", "")).strip() or (
+            f"自訂引擎 {template} | 風險 {risk_pct*100:.1f}% | 封頂 {max_cap} 口 | "
+            f"TP {tp1_r}/{tp2_r}/{runner_r}R | SL {sl_atr}×ATR | 時限 {int(max_hold) if max_hold > 0 else '無'}h"
+        ),
+        "is_custom": True,
+        "is_builtin": False,
+        "base_template": template,
+        "trend_mode": str(payload.get("trend_mode", "4H_LOCK")).upper(),
+        "tp1_r": tp1_r,
+        "tp2_r": tp2_r,
+        "runner_r": runner_r,
+        "sl_atr": sl_atr,
+        "r2_sl_atr": sl_atr,
+        "s1_sl_atr": sl_atr,
+        "s2_sl_atr": round(sl_atr + 0.1, 2),
+        "min_sl_pct": 0.0025,
+        "r2_max_adx_filter": r2_max_adx,
+        "min_box_width_atr": min_box_w,
+        "allowed_rules": allowed_rules,
+        "trailing_runner": bool(payload.get("trailing_runner", True)),
+        "edge_mult": 0.0,
+        "risk_pct_per_trade": risk_pct,
+        "max_micro_contracts_cap": max_cap,
+        "auto_upgrade_to_full_contract": bool(payload.get("auto_upgrade_to_full_contract", True)),
+        "full_contract_ratio": 10,
+        "full_contract_symbol": "ES",
+        "skip_et_hours": [16, 17, 18, 19] if bool(payload.get("skip_et_blackout", True)) else [],
+        "max_hold_hours": max_hold,
+        "skip_asia_short": bool(payload.get("skip_asia_short", True)),
+        "delay_breakeven_to_tp2": True,
+        "tp1_reduce_sl_r": -abs(tp1_reduce_r),
+        "min_sl_golden": {"MES": 7.0, "MNQ": 28.0},
+        "min_sl_offpeak": {"MES": 5.5, "MNQ": 22.0},
+        "be_buffer_pts": {"MES": 0.75, "MNQ": 1.50},
+    }
+
+    store["custom_strategies"][raw_id] = cfg
+    save_strategy_store(store)
+    STRATEGY_REGISTRY[raw_id] = cfg
+    return cfg
+
+
+def delete_strategy(strategy_id: str) -> Dict[str, Any]:
+    """刪除指定策略（自訂策略永久刪除，內建策略標記為隱藏可還原）"""
+    sid = str(strategy_id or "").lower().strip()
+    if not sid:
+        raise ValueError("未指定策略 ID")
+
+    store = load_strategy_store()
+    if sid in store["custom_strategies"]:
+        del store["custom_strategies"][sid]
+        STRATEGY_REGISTRY.pop(sid, None)
+        save_strategy_store(store)
+        return {"deleted": sid, "type": "custom"}
+
+    if sid in [k.lower() for k in BUILTIN_ORDERED_KEYS]:
+        if sid not in store["hidden_builtins"]:
+            store["hidden_builtins"].append(sid)
+            save_strategy_store(store)
+        return {"deleted": sid, "type": "builtin_hidden"}
+
+    raise ValueError(f"找不到可刪除的策略: {strategy_id}")
+
+
+def restore_builtin_strategies() -> int:
+    """還原所有被隱藏的系統內建策略"""
+    store = load_strategy_store()
+    count = len(store.get("hidden_builtins", []))
+    store["hidden_builtins"] = []
+    save_strategy_store(store)
+    return count
+
+
+_sync_custom_strategies_into_registry()

@@ -5,7 +5,7 @@
     "host": "127.0.0.1",
     "port": 4004,
     "client_id": 140,
-    "account_id": "",
+    "account_id": "DUR340589",
     "timezone": "America/New_York",
     "micro_symbol": "MES",
     "std_symbol": "ES",
@@ -13,7 +13,11 @@
     "currency": "USD",
     "tick_size": 0.25,
     "point_value_mes": 5.0,
-    "roll_days_before_expiry": 5
+    "roll_days_before_expiry": 5,
+    "auto_reconnect": {
+      "enabled": true,
+      "grace_s": 10
+    }
   },
   "live_v14_0_o": {
     "enabled": true,
@@ -28,12 +32,12 @@
     "progressive_exposure": {
       "enabled": true,
       "dd_probe_trigger": 0.025,
-      "dd_full_restore": 0.010,
+      "dd_full_restore": 0.01,
       "global_loss_probe_trigger": 2,
       "tier_mults": {
         "0": 0.35,
         "1": 0.65,
-        "2": 1.00
+        "2": 1.0
       },
       "tier_labels": {
         "0": "PROBE (0.35x)",
@@ -42,16 +46,26 @@
       }
     },
     "dd_throttle_1": 0.08,
-    "dd_mult_1": 0.50,
+    "dd_mult_1": 0.5,
     "dd_throttle_2": 0.12,
     "dd_mult_2": 0.25,
     "daily_loss_breaker_pct": 0.02,
     "adx_crash_breaker": 50.0,
     "consec_loss_cooldown_count": 2,
     "consec_loss_cooldown_hours": 4,
-    "dead_zone_hours_et": [16, 17, 18, 19, 20],
-    "tp_r_levels": [1.4, 2.4, 3.5],
-    "tp1_sl_r_offset": -0.20,
+    "dead_zone_hours_et": [
+      16,
+      17,
+      18,
+      19,
+      20
+    ],
+    "tp_r_levels": [
+      1.4,
+      2.4,
+      3.5
+    ],
+    "tp1_sl_r_offset": -0.2,
     "time_stop_hours": 6.0,
     "state_file": "v14_0_o_state.json",
     "trade_log_csv": "v14_0_o_live_trades.csv"
@@ -73,35 +87,51 @@
         "use_s3": true,
         "min_sl_pts": 4.0,
         "risk_pct": 0.005,
-        "tp_r": [1.4, 2.4, 3.5],
-        "tp1_sl_off": -0.20,
+        "tp_r": [
+          1.4,
+          2.4,
+          3.5
+        ],
+        "tp1_sl_off": -0.2,
         "time_stop_hours": 6.0
       },
       {
         "id": "V13.0_OFFICIAL",
         "enabled": true,
         "type": "V13_1H",
-        "risk_pct": 0.010,
-        "tp_r": [1.5, 2.8, 4.0],
-        "tp1_sl_off": -0.20,
+        "risk_pct": 0.01,
+        "tp_r": [
+          1.5,
+          2.8,
+          4.0
+        ],
+        "tp1_sl_off": -0.2,
         "time_stop_hours": 36.0
       },
       {
         "id": "V12.1_OFFICIAL",
         "enabled": true,
         "type": "V12_1H",
-        "risk_pct": 0.010,
-        "tp_r": [1.5, 2.8, 4.0],
-        "tp1_sl_off": -0.20,
+        "risk_pct": 0.01,
+        "tp_r": [
+          1.5,
+          2.8,
+          4.0
+        ],
+        "tp1_sl_off": -0.2,
         "time_stop_hours": 36.0
       },
       {
         "id": "STOCK_V1_R6H",
         "enabled": true,
         "type": "R6H_1H",
-        "risk_pct": 0.010,
-        "tp_r": [1.4, 2.4, 3.5],
-        "tp1_sl_off": -0.20,
+        "risk_pct": 0.01,
+        "tp_r": [
+          1.4,
+          2.4,
+          3.5
+        ],
+        "tp1_sl_off": -0.2,
         "time_stop_hours": 36.0
       },
       {
@@ -110,7 +140,11 @@
         "type": "V93_1H",
         "risk_pct": 0.008,
         "max_lots": 8,
-        "tp_r": [1.5, 3.0, 5.5],
+        "tp_r": [
+          1.5,
+          3.0,
+          5.5
+        ],
         "tp1_sl_off": -0.35,
         "time_stop_hours": 48.0
       }

@@ -1,0 +1,61 @@
+{
+  "strategy_name": "V15.2-OFFICIAL-MES-ES",
+  "version": "15.2.0",
+  "description": "V15.2 (2.0% Risk, Low-MDD Balanced Edition): 5M S3_EXT_FADE | ET 22:00-08:59 | SL>=4.5pt | BE@+0.7R | TP 1.2/2.2/3.2R",
+  "verified_benchmark_2024_2026": {
+    "span": "2024-09-15 to 2026-12-08",
+    "lmt_cagr_pct": 36.11,
+    "lmt_mdd_pct": 9.78,
+    "lmt_pf": 1.61,
+    "mkt_cagr_pct": 27.47,
+    "mkt_mdd_pct": 11.01,
+    "mkt_pf": 1.46
+  },
+  "ibkr": {
+    "host": "127.0.0.1",
+    "port": 4002,
+    "client_id": 152,
+    "account_id": "",
+    "timezone": "America/New_York",
+    "micro_symbol": "MES",
+    "std_symbol": "ES",
+    "exchange": "CME",
+    "currency": "USD",
+    "tick_size": 0.25,
+    "point_value_mes": 5.0,
+    "roll_days_before_expiry": 5
+  },
+  "strategy": {
+    "enabled": true,
+    "active_hours_et": [22, 23, 0, 1, 2, 3, 4, 5, 6, 7, 8],
+    "min_sl_pts": 4.5,
+    "max_bar_atr": 1.8,
+    "adx_min": 22.0,
+    "adx_max": 50.0,
+    "ac_window": 250,
+    "ac_max": -0.02,
+    "ext_atr_mult": 1.8,
+    "risk_pct": 0.020,
+    "max_mes_equiv_lots": 60,
+    "auto_route_10mes_to_1es": true,
+    "dd_throttle_1": 0.08,
+    "dd_mult_1": 0.50,
+    "dd_throttle_2": 0.12,
+    "dd_mult_2": 0.25,
+    "daily_loss_breaker_pct": 0.02,
+    "consec_loss_cooldown_count": 2,
+    "consec_loss_cooldown_hours": 4,
+    "entry_order_type": "LIMIT_1TICK",
+    "limit_timeout_sec": 300,
+    "be_trigger_r": 0.70,
+    "be_offset_pts": 0.25,
+    "tp_r_levels": [1.2, 2.2, 3.2],
+    "tp1_sl_r_offset": 0.05,
+    "time_stop_hours": 6.0
+  },
+  "files": {
+    "state_file": "v15_2_state.json",
+    "trade_log_csv": "v15_2_live_trades.csv",
+    "log_file": "v15_2_live.log"
+  }
+}
