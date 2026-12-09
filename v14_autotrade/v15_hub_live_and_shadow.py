@@ -1724,13 +1724,15 @@ class V15LiveShadowHub:
                 eff_mult = 1.0
 
         risk_pct = float(lc.get("risk_pct", 0.025))
-        max_lots = int(lc.get("max_mes_equiv_lots", 60))
+        max_lots = int(lc.get("max_mes_equiv_lots", 20))
         tot_mes = min(max_lots, int((eq * risk_pct * eff_mult) / (r_dist * 5.0)))
         if tot_mes <= 0:
             return
         auto_route = bool(lc.get("auto_route_10mes_to_1es", True))
-        es_q = tot_mes // 10 if auto_route else 0
-        mes_q = tot_mes % 10 if auto_route else tot_mes
+        max_es = int(lc.get("max_es_lots", 2))
+        raw_es = tot_mes // 10 if auto_route else 0
+        es_q = min(max_es, raw_es) if auto_route else 0
+        mes_q = (tot_mes - es_q * 10) if auto_route else tot_mes
         act = "BUY" if side == 1 else "SELL"
 
         order_type = str(lc.get("entry_order_type", "LIMIT_1TICK")).upper()
