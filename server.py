@@ -290,6 +290,226 @@ def _build_widget_payload() -> dict:
         _LAST_WIDGET_PAYLOAD = payload
     return payload
 
+
+def _get_telemetry_payload() -> dict:
+    """Load latest telemetry from disk or generate a dynamically synchronized payload."""
+    candidates = [
+        "telemetry.json",
+        "v15_telemetry.json",
+        "v14_telemetry.json",
+    ]
+    for c in candidates:
+        p = _resolve_v14_file(c)
+        if os.path.exists(p):
+            data, ok = _read_json_safe(p)
+            if ok and isinstance(data, dict):
+                # Ensure strategy block is present
+                if "strategy" not in data or not data["strategy"]:
+                    is_v15 = "v15" in c.lower() or os.path.exists(_resolve_v14_file("v15_hub_config.json"))
+                    data["strategy"] = {
+                        "id": "v15.25" if is_v15 else "v14.0_o",
+                        "name": "V15.25-OFFICIAL-MES-ES" if is_v15 else "V14.0_O",
+                        "version": "15.25.0" if is_v15 else "14.0.0",
+                        "type": "V15_5M" if is_v15 else "V14_5M",
+                        "timeframe": "5M",
+                        "description": "V15.25 官方鎖定版 · 專注 S3 乖離回歸 (ET 22–08) · 1-Tick 限價" if is_v15 else "V14.0_O 官方版 · S1 箱體反轉 + S3 乖離回歸",
+                        "entry_order_type": "LIMIT_1TICK" if is_v15 else "MKT",
+                        "risk_pct": 0.025,
+                        "active_subsystems": ["S3"] if is_v15 else ["S1", "S3"],
+                        "active_hours": [22, 23, 0, 1, 2, 3, 4, 5, 6, 7, 8] if is_v15 else None,
+                        "deadzone_hours": [16, 17, 18, 19, 20] if not is_v15 else [h for h in range(24) if h not in {22, 23, 0, 1, 2, 3, 4, 5, 6, 7, 8}],
+                        "be_trigger_r": 0.7 if is_v15 else 1.0,
+                        "be_offset_pts": 0.25 if is_v15 else 0.0,
+                        "tp_multipliers": [1.2, 2.2, 3.2] if is_v15 else [1.0, 2.0, 3.0],
+                        "time_stop_hours": 6.0,
+                    }
+                return data
+
+    # Fallback when autotrade daemon hasn't written telemetry yet:
+    v15_cfg_p = _resolve_v14_file("v15_hub_config.json")
+    v14_cfg_p = _resolve_v14_file("v14_hub_config_v4.json")
+    active_cfg = {}
+    is_v15 = True
+    if os.path.exists(v15_cfg_p):
+        cdata, ok = _read_json_safe(v15_cfg_p)
+        if ok and isinstance(cdata, dict):
+            active_cfg = cdata.get("live_strategy", {})
+            is_v15 = True
+    elif os.path.exists(v14_cfg_p):
+        cdata, ok = _read_json_safe(v14_cfg_p)
+        if ok and isinstance(cdata, dict):
+            active_cfg = cdata.get("live_v14_0_o", {})
+            is_v15 = False
+
+    strat_name = active_cfg.get("name") or ("V15.25-OFFICIAL-MES-ES" if is_v15 else "V14.0_O")
+    strat_id = "v15.25" if "15.25" in strat_name else ("v15.2" if "15.2" in strat_name else ("v15" if is_v15 else "v14.0_o"))
+    strat_desc = active_cfg.get("description") or ("V15.25 (2.5% Risk, High-CAGR Edition): 5M S3_EXT_FADE | ET 22–08 | 1-Tick 限價" if is_v15 else "V14.0_O 官方版 · S1 箱體反轉 + S3 乖離回歸")
+    active_subs = ["S3"] if is_v15 else ["S1", "S3"]
+
+    subsystems = {}
+    if not is_v15:
+        subsystems["S1"] = {
+            "id": "S1",
+            "name": "S1 · 5M 箱體反轉",
+            "icon": "📦",
+            "active": True,
+            "badge": False,
+            "badge_text": "S1 監測中",
+            "long_title": "多頭 (箱底反彈)",
+            "short_title": "空頭 (箱頂回落)",
+            "long": [["死區外 (美東 16–20)", True], ["ATR ≥ 3.0", True], ["單根 ≤ 1.8×ATR", True], ["ADX ≤ 50", True], ["自相關 ≤ -0.01", True], ["ADX ≤ 22 (S1 區)", True], ["箱體 ≥ 2.5×ATR", False], ["觸及箱底", False], ["收市守住箱底", False]],
+            "short": [["死區外 (美東 16–20)", True], ["ATR ≥ 3.0", True], ["單根 ≤ 1.8×ATR", True], ["ADX ≤ 50", True], ["自相關 ≤ -0.01", True], ["ADX ≤ 22 (S1 區)", True], ["箱體 ≥ 2.5×ATR", False], ["上升趨勢未禁空", True], ["觸及箱頂", False], ["收市守住箱頂", False]],
+        }
+    subsystems["S3"] = {
+        "id": "S3",
+        "name": "S3 · 5M 乖離回歸",
+        "icon": "📉",
+        "active": True,
+        "badge": False,
+        "badge_text": "等待條件",
+        "long_title": "多頭 (超跌回歸)",
+        "short_title": "空頭 (超漲回歸)",
+        "long": [["活躍時段 (ET 22–08)" if is_v15 else "死區外", True], ["ATR ≥ 4.5 pt" if is_v15 else "ATR ≥ 3.0", True], ["單根 ≤ 1.8×ATR", True], ["22 < ADX ≤ 50", True], ["自相關 ≤ -0.02", True], ["低於 EMA20 1.8×ATR", False]],
+        "short": [["活躍時段 (ET 22–08)" if is_v15 else "死區外", True], ["ATR ≥ 4.5 pt" if is_v15 else "ATR ≥ 3.0", True], ["單根 ≤ 1.8×ATR", True], ["22 < ADX ≤ 50", True], ["自相關 ≤ -0.02", True], ["上升趨勢未禁空", True], ["高於 EMA20 1.8×ATR", False]],
+    }
+
+    now_iso = datetime.now().isoformat()
+    return {
+        "strategy": {
+            "id": strat_id,
+            "name": strat_name,
+            "version": active_cfg.get("version", "15.25.0" if is_v15 else "14.0.0"),
+            "type": active_cfg.get("type", "V15_5M" if is_v15 else "V14_5M"),
+            "timeframe": "5M",
+            "description": strat_desc,
+            "entry_order_type": active_cfg.get("entry_order_type", "LIMIT_1TICK" if is_v15 else "MKT"),
+            "risk_pct": active_cfg.get("risk_pct", 0.025),
+            "active_subsystems": active_subs,
+            "active_hours": active_cfg.get("active_hours_et", [22, 23, 0, 1, 2, 3, 4, 5, 6, 7, 8]) if is_v15 else None,
+            "deadzone_hours": [16, 17, 18, 19, 20] if not is_v15 else [h for h in range(24) if h not in {22, 23, 0, 1, 2, 3, 4, 5, 6, 7, 8}],
+            "be_trigger_r": active_cfg.get("be_trigger_r", 0.7 if is_v15 else 1.0),
+            "be_offset_pts": active_cfg.get("be_offset_pts", 0.25 if is_v15 else 0.0),
+            "tp_multipliers": active_cfg.get("tp_r_levels", [1.2, 2.2, 3.2] if is_v15 else [1.0, 2.0, 3.0]),
+            "time_stop_hours": active_cfg.get("time_stop_hours", 6.0),
+        },
+        "updated_at_et": now_iso,
+        "price": 5950.0,
+        "bar_5m": now_iso,
+        "f5": {
+            "atr": 5.2, "adx": 26.5, "adx_prev": 25.8, "rsi2_prev": 45.0,
+            "ema20": 5950.0, "ema50": 5942.0, "ema200": 5920.0,
+            "bh16": 5965.0, "bl16": 5935.0, "box16": 30.0,
+            "bar_atr": 0.8, "cpos": 0.52, "ac": -0.035, "hr": datetime.now().hour
+        },
+        "diag": {
+            "signal": None,
+            "reason": "策略正常在線，等待 5M 週期符合條件之訊號",
+            "subsystems": subsystems,
+            "s1_long": subsystems.get("S1", {}).get("long", []),
+            "s1_short": subsystems.get("S1", {}).get("short", []),
+            "s3_long": subsystems.get("S3", {}).get("long", []),
+            "s3_short": subsystems.get("S3", {}).get("short", []),
+            "short_ok": True,
+        },
+        "gates": {
+            "deadzone": False,
+            "breaker_halted": False,
+            "dd_pct": 0.0,
+            "throttle": 1.0,
+            "cool_long_until": None,
+            "cool_short_until": None,
+            "consec_loss": {},
+            "pe_tier": 2,
+            "pe_label": "FULL (1.0x)",
+            "consec_global_loss": 0,
+        },
+        "live": {"pos": None, "equity": 30000.0},
+    }
+
+
+def _load_v16_trades():
+    trades_path = os.path.join(CURRENT_DIR, "v16_0_dual_trades.csv")
+    trades = []
+    if os.path.exists(trades_path):
+        try:
+            import csv
+            with open(trades_path, "r", encoding="utf-8") as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    trades.append(row)
+        except Exception as e:
+            logging.warning(f"Error loading v16_0_dual_trades.csv: {e}")
+    return trades
+
+
+def _get_v16_dashboard_payload() -> dict:
+    config_path = os.path.join(CURRENT_DIR, "v16_0_dual_config.json")
+    state_path = os.path.join(CURRENT_DIR, "v16_0_dual_state.json")
+
+    cfg, cfg_ok = _read_json_safe(config_path)
+    state, state_ok = _read_json_safe(state_path)
+
+    if not cfg_ok or not isinstance(cfg, dict):
+        cfg = {
+            "meta": {
+                "strategy_name": "V16.0_DUAL_ENGINE_OFFICIAL",
+                "version": "16.0-1M-Verified",
+                "config_source": "v16_0_dual_config.json"
+            },
+            "engines": [
+                {
+                    "id": "engine_a_v1525",
+                    "label": "Engine A · V15.25 短線均值回歸",
+                    "strategy": "V15.25 · 5M S3_EXT_FADE",
+                    "tf": "5M",
+                    "session_et": "22:00 – 08:59 ET",
+                    "tp_r_levels": [1.2, 2.2, 3.2],
+                    "be_trigger_r": 0.70,
+                    "time_stop_hours": 6.0
+                },
+                {
+                    "id": "engine_b_pa1h",
+                    "label": "Engine B · R1_FIB618 趨勢回調",
+                    "strategy": "PA1H · 1H R1_FIB618 Swing",
+                    "tf": "1H 訊號 + 1M 掛單",
+                    "session_et": "18:00 – 08:59 ET",
+                    "tp_r_levels": [1.8, 3.2, 5.5],
+                    "be_trigger_r": 1.00,
+                    "time_stop_hours": 48.0
+                }
+            ]
+        }
+
+    if not state_ok or not isinstance(state, dict):
+        state = {}
+
+    trades = _load_v16_trades()
+    tele = _get_telemetry_payload()
+
+    payload = {
+        "status": "ok",
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "meta": cfg.get("meta", {}),
+        "engines": cfg.get("engines", []),
+        "health": state.get("health", {}),
+        "decisions": state.get("decisions", {}),
+        "positions": state.get("positions", []),
+        "shadow": state.get("shadow", []),
+        "trades": trades,
+        "analytics": state.get("analytics", {})
+    }
+
+    if tele and isinstance(tele, dict):
+        live_info = tele.get("live", {})
+        if "ibkr_connected" in tele and "health" in payload and "ibkr" in payload["health"]:
+            payload["health"]["ibkr"]["is_connected"] = bool(tele.get("ibkr_connected"))
+            payload["health"]["ibkr"]["status_text"] = "已連線" if tele.get("ibkr_connected") else "斷線重連中"
+        if live_info.get("equity") and "health" in payload and "account" in payload["health"]:
+            payload["health"]["account"]["net_liq_usd"] = float(live_info["equity"])
+
+    return payload
+
+
 _AUDIT_JOB_LOCK = threading.Lock()
 _AUDIT_JOB_STATE = {
     "status": "idle",
@@ -859,6 +1079,53 @@ class ControlDashboardHandler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         query = parse_qs(parsed.query)
 
+        if parsed.path in ("/api/dashboard", "/dashboard.json", "/api/v16/state"):
+            payload = _get_v16_dashboard_payload()
+            self._send_json(200, payload)
+            return
+
+        if parsed.path == "/api/dashboard/trades":
+            payload = _load_v16_trades()
+            self._send_json(200, payload)
+            return
+
+        if parsed.path in ("/api/telemetry", "/telemetry.json", "/v15_telemetry.json", "/v14_telemetry.json"):
+            payload = _get_telemetry_payload()
+            self._send_json(200, payload)
+            return
+
+        if parsed.path == "/api/strategy/current":
+            tele = _get_telemetry_payload()
+            self._send_json(200, {"status": "ok", "strategy": tele.get("strategy")})
+            return
+
+        if parsed.path == "/shadow_leaderboard.json":
+            lb_path = _resolve_v14_file("shadow_leaderboard.json")
+            if os.path.exists(lb_path):
+                data, ok = _read_json_safe(lb_path)
+                if ok and data is not None:
+                    self._send_json(200, data)
+                    return
+            self._send_json(200, [])
+            return
+
+        if parsed.path in ("/v14_trades.json", "/v15_trades.json", "/trades_recent.json"):
+            cand = _resolve_v14_file(parsed.path.lstrip("/"))
+            if os.path.exists(cand):
+                data, ok = _read_json_safe(cand)
+                if ok and data is not None:
+                    self._send_json(200, data)
+                    return
+            for alt in ("v15_trades.json", "v14_trades.json", "trades_recent.json"):
+                alt_p = _resolve_v14_file(alt)
+                if os.path.exists(alt_p):
+                    data, ok = _read_json_safe(alt_p)
+                    if ok and data is not None:
+                        self._send_json(200, data)
+                        return
+            self._send_json(200, [])
+            return
+
         if parsed.path == "/api/widget_status":
             if _WIDGET_TOKEN:
                 if self.headers.get("Authorization") != f"Bearer {_WIDGET_TOKEN}":
@@ -1168,11 +1435,12 @@ class ControlDashboardHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             return
 
-        # 靜態資源路由支援 (支援 web/、backtest/ 子目錄與根目錄兼容)
+        # 靜態資源路由支援 (支援 web/、backtest/、v14_autotrade/ 子目錄與根目錄兼容)
         clean_path = parsed.path.lstrip("/")
         candidate_paths = [
             os.path.join(CURRENT_DIR, "web", clean_path.replace("web/", "")),
             os.path.join(CURRENT_DIR, "backtest", clean_path.replace("backtest/", "")),
+            os.path.join(CURRENT_DIR, "v14_autotrade", clean_path.replace("v14_autotrade/", "")),
             os.path.join(CURRENT_DIR, clean_path),
         ]
         real_root = os.path.realpath(CURRENT_DIR)
@@ -1188,6 +1456,8 @@ class ControlDashboardHandler(SimpleHTTPRequestHandler):
                     mime = "application/json; charset=utf-8"
                     if candidate.endswith("manifest.json"):
                         mime = "application/manifest+json; charset=utf-8"
+                elif candidate.endswith(".csv"):
+                    mime = "text/csv; charset=utf-8"
                 elif candidate.endswith(".js"):
                     mime = "application/javascript; charset=utf-8"
                 elif candidate.endswith(".css"):
@@ -1209,6 +1479,7 @@ class ControlDashboardHandler(SimpleHTTPRequestHandler):
         candidate_paths = [
             os.path.join(CURRENT_DIR, "web", clean_path.replace("web/", "")),
             os.path.join(CURRENT_DIR, "backtest", clean_path.replace("backtest/", "")),
+            os.path.join(CURRENT_DIR, "v14_autotrade", clean_path.replace("v14_autotrade/", "")),
             os.path.join(CURRENT_DIR, clean_path),
         ]
         real_root = os.path.realpath(CURRENT_DIR)

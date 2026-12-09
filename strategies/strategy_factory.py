@@ -19,7 +19,69 @@ import re
 from typing import Dict, Any, List, Optional
 
 STRATEGY_STORE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "strategy_store.json")
-BUILTIN_ORDERED_KEYS = ["v14.0", "v13.0", "v12.1", "v11.1", "v10.0", "v9.9", "v10.0-compound", "v9.3"]
+BUILTIN_ORDERED_KEYS = ["v15.25", "v15.2", "v14.0", "v13.0", "v12.1", "v11.1", "v10.0", "v9.9", "v10.0-compound", "v9.3"]
+
+V15_25_CONFIG = {
+    "id": "v15.25",
+    "version": "15.25.0-OFFICIAL",
+    "name": "V15.25 正式旗艦版 — 5M 乖離回歸 (2.5% 高回報增長版)",
+    "color": "#8b5cf6",
+    "stage": "👑 V15.25 正式實盤 (5M S3_EXT_FADE · 2.5% 風險 · CAGR 46.1%)",
+    "description": "2024-2026 CME 實證：5M 乖離回歸 (S3_EXT_FADE) ＋ 活躍時段 (ET 22–08) ＋ SL≥4.5pt ＋ 1-Tick 限價 ＋ BE@+0.7R ＋ TP 1.2/2.2/3.2R ＋ 6h 時限 (CAGR 46.06%, MDD 12.18%, PF 1.64)",
+    "trend_mode": "4H_LOCK",
+    "tp1_r": 1.20,
+    "tp2_r": 2.20,
+    "runner_r": 3.20,
+    "sl_atr": 1.00,
+    "min_sl_pts": 4.5,
+    "r2_max_adx_filter": 22.0,
+    "min_box_width_atr": 2.5,
+    "allowed_rules": ["S3_EXT_FADE"],
+    "trailing_runner": True,
+    "edge_mult": 0.0,
+    "risk_pct_per_trade": 0.025,
+    "max_micro_contracts_cap": 60,
+    "auto_upgrade_to_full_contract": True,
+    "full_contract_ratio": 10,
+    "full_contract_symbol": "ES",
+    "active_hours_et": [22, 23, 0, 1, 2, 3, 4, 5, 6, 7, 8],
+    "skip_et_hours": [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21],
+    "max_hold_hours": 6.0,
+    "tp1_reduce_sl_r": 0.05,
+    "be_trigger_r": 0.70,
+    "be_offset_pts": 0.25,
+}
+
+V15_2_CONFIG = {
+    "id": "v15.2",
+    "version": "15.2.0-OFFICIAL",
+    "name": "V15.2 正式平衡版 — 5M 乖離回歸 (2.0% 低回撤均衡版)",
+    "color": "#6366f1",
+    "stage": "🛡️ V15.2 影子/實盤 (5M S3_EXT_FADE · 2.0% 風險 · MDD 9.8%)",
+    "description": "2024-2026 CME 實證：5M 乖離回歸 ＋ 2.0% 穩健風險 ＋ 活躍時段 (ET 22–08) ＋ SL≥4.5pt ＋ 1-Tick 限價 ＋ BE@+0.7R ＋ TP 1.2/2.2/3.2R ＋ 6h 時限 (CAGR 36.11%, MDD 9.78%, PF 1.61)",
+    "trend_mode": "4H_LOCK",
+    "tp1_r": 1.20,
+    "tp2_r": 2.20,
+    "runner_r": 3.20,
+    "sl_atr": 1.00,
+    "min_sl_pts": 4.5,
+    "r2_max_adx_filter": 22.0,
+    "min_box_width_atr": 2.5,
+    "allowed_rules": ["S3_EXT_FADE"],
+    "trailing_runner": True,
+    "edge_mult": 0.0,
+    "risk_pct_per_trade": 0.020,
+    "max_micro_contracts_cap": 60,
+    "auto_upgrade_to_full_contract": True,
+    "full_contract_ratio": 10,
+    "full_contract_symbol": "ES",
+    "active_hours_et": [22, 23, 0, 1, 2, 3, 4, 5, 6, 7, 8],
+    "skip_et_hours": [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21],
+    "max_hold_hours": 6.0,
+    "tp1_reduce_sl_r": 0.05,
+    "be_trigger_r": 0.70,
+    "be_offset_pts": 0.25,
+}
 
 V14_0_CONFIG = {
     "id": "v14.0",
@@ -305,6 +367,17 @@ except ImportError:
 
 # 核心策略配置庫：僅保留最新確認之核心版本
 STRATEGY_REGISTRY: Dict[str, Dict[str, Any]] = {
+    # V15.25 / V15.2 5M S3 乖離回歸旗艦版
+    "v15.25": V15_25_CONFIG,
+    "v15_25": V15_25_CONFIG,
+    "v15.25-official": V15_25_CONFIG,
+    "v15": V15_25_CONFIG,
+    "v15.0": V15_25_CONFIG,
+    "v15_0": V15_25_CONFIG,
+    "v15.2": V15_2_CONFIG,
+    "v15_2": V15_2_CONFIG,
+    "v15.2-official": V15_2_CONFIG,
+
     # V14.0_O 5M S1+S3 + PE-A 漸進風險旗艦版
     "v14.0": V14_0_CONFIG,
     "v14_0": V14_0_CONFIG,

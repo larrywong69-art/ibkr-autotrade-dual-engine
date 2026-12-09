@@ -94,6 +94,11 @@ class TestV15Hub(unittest.TestCase):
         self.assertIn("s3_short", diag)
         self.assertIn("signal", diag)
         self.assertIn("reason", diag)
+        self.assertIn("subsystems", diag)
+        self.assertIn("S3", diag["subsystems"])
+        self.assertEqual(diag["subsystems"]["S3"]["id"], "S3")
+        self.assertIn("long", diag["subsystems"]["S3"])
+        self.assertIn("short", diag["subsystems"]["S3"])
 
     def test_v15_shadow_strategy_init(self):
         scfg = {

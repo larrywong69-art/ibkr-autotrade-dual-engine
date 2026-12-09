@@ -1,1469 +1,303 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" class="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="AutoTrade">
-  <meta name="theme-color" content="#0b0f19">
-  <link rel="manifest" href="/manifest.json">
-  <title>AutoTrade V14 實盤＋影子策略監控</title>
+  <meta name="apple-mobile-web-app-title" content="AutoTrade V16">
+  <meta name="theme-color" content="#0B1120">
+  <title>V16.0 雙引擎手機監控台</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
-    #m-v13-kpi,#m-v13-telemetry,#m-v13-history,#m-v13-mes-card,#mobile-mnq-section,#m-emergency-flat{display:none!important}
     :root {
-      --bg: #0b0f19;
+      --bg: #0B1120;
       --card: #111827;
-      --border: #1f2937;
-      --text: #f8fafc;
-      --muted: #94a3b8;
+      --border: #1F2937;
+      --text-main: #F3F4F6;
+      --text-muted: #9CA3AF;
     }
     body {
       background-color: var(--bg);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      padding-top: env(safe-area-inset-top, 0px);
-      padding-bottom: env(safe-area-inset-bottom, 16px);
-      -webkit-tap-highlight-color: transparent;
+      color: var(--text-main);
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      padding-bottom: 80px;
     }
-    .safe-top {
-      padding-top: max(12px, env(safe-area-inset-top));
+    .mono {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
     }
-    .safe-bottom {
-      padding-bottom: max(16px, env(safe-area-inset-bottom));
+    .price-pill {
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.4;
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
     }
-    .glass {
-      background: rgba(17, 24, 39, 0.85);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
+    .pulsing-dot {
+      animation: pulse-slow 2s infinite ease-in-out;
+    }
+    @keyframes pulse-slow {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.6; transform: scale(0.96); }
     }
   </style>
 </head>
-<body class="min-h-screen flex flex-col justify-between selection:bg-indigo-500 selection:text-white">
+<body class="p-4 flex flex-col gap-6">
 
-  <!-- 頂部固定導航列 -->
-  <header class="sticky top-0 z-40 glass border-b border-[var(--border)] px-4 py-3 safe-top">
-    <div class="flex items-center justify-between">
-      <div class="flex items-center space-x-2.5">
-        <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-emerald-500 flex items-center justify-center text-white text-lg font-bold shadow-lg shadow-indigo-500/20">
-          ⚡
-        </div>
-        <div>
-          <div class="flex items-center gap-1.5">
-            <h1 class="text-sm font-bold tracking-tight text-white">AutoTrade V14.0_O</h1>
-            <span id="account-badge" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-500/15 text-blue-400 border border-blue-500/30">
-              IBKR-PAPER
-            </span>
-          </div>
-          <p class="text-[11px] text-[var(--muted)] flex items-center gap-1">
-            <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" id="header-pulse"></span>
-            <span id="header-last-updated">載入中...</span>
-          </p>
-        </div>
-      </div>
-
-      <!-- 連線狀態、報價狀態與 PIN 指示燈 -->
-      <div class="flex items-center gap-1.5">
-        <button id="pin-badge" onclick="openPinModal()" class="flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700 active:scale-90 transition-transform">
-          <span>🔒</span>
-          <span id="pin-status-text">PIN</span>
-        </button>
-        <div id="mkt-data-pill" class="flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25" title="報價數據源">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400" id="mkt-data-dot"></span>
-          <span id="mkt-data-text">實時報價</span>
-        </div>
-        <div id="conn-pill" class="flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
-          <span class="w-2 h-2 rounded-full bg-emerald-400" id="conn-dot"></span>
-          <span id="conn-text">連線中</span>
-        </div>
-        <button onclick="fetchStatus()" class="w-8 h-8 rounded-lg bg-[var(--card)] border border-[var(--border)] flex items-center justify-center text-xs active:scale-90 transition-transform">
-          🔄
-        </button>
-      </div>
+  <!-- Mobile Header -->
+  <header class="flex items-center justify-between pb-3 border-b border-[#1F2937]">
+    <div class="flex items-center gap-2">
+      <div class="w-3 h-3 rounded-full bg-[#10B981] pulsing-dot"></div>
+      <h1 class="text-xl font-bold text-white tracking-tight flex items-center gap-1.5">
+        <span>AutoTrade</span>
+        <span class="text-[#38BDF8]">V16.0</span>
+      </h1>
+    </div>
+    <div class="flex items-center gap-2">
+      <a href="/dashboard.html" class="px-2.5 py-1 rounded bg-[#1F2937] text-xs text-slate-300 font-medium">💻 電腦版</a>
+      <button onclick="fetchMobileData()" class="p-1.5 rounded bg-[#1F2937] text-xs text-slate-300">🔄</button>
     </div>
   </header>
 
-  <!-- 主要內容區 -->
-  <main class="flex-1 px-4 py-3 space-y-3 max-w-lg mx-auto w-full">
+  <!-- 區塊 1: 連線與帳戶 (Mobile) -->
+  <section class="flex flex-col gap-3">
+    <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+      <span>⚡</span> 帳戶與連線狀態
+    </div>
+    <div class="bg-[#111827] border border-[#1F2937] rounded-xl p-4 flex flex-col gap-3">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <div id="m-ibkr-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 pulsing-dot"></div>
+          <span id="m-ibkr-status" class="text-sm font-bold text-white">IBKR 已連線</span>
+        </div>
+        <span class="text-xs font-mono text-emerald-400 bg-emerald-950 px-2 py-0.5 rounded border border-emerald-800/40" id="m-today-pnl">+1,285.50</span>
+      </div>
 
-    <!-- 斷線重連警告橫幅 (預設隱藏，斷線/重連時自動浮現) -->
-    <div id="reconnect-banner" class="hidden bg-amber-500/15 border border-amber-500/30 rounded-xl p-3 flex items-start space-x-2.5 animate-pulse">
-      <span class="text-lg">⚠️</span>
-      <div class="flex-1">
-        <div class="text-xs font-bold text-amber-400" id="reconnect-title">偵測到 IBKR 連線中斷</div>
-        <div class="text-[11px] text-amber-200/80 mt-0.5" id="reconnect-desc">
-          可能因另一裝置（如手機版 IBKR）登入而被擠出。系統守護線程正在自動嘗試重新連線...
+      <div class="flex items-baseline justify-between pt-1 border-t border-[#1F2937]">
+        <div>
+          <div class="text-xs text-slate-400">即時淨值</div>
+          <div class="text-2xl font-bold text-white mono" id="m-net-liq">$38,450.80</div>
+        </div>
+        <div class="text-right">
+          <div class="text-xs text-slate-400">回撤保護</div>
+          <div class="text-sm font-bold text-emerald-400 mono" id="m-dd-pct">-3.85% (1.0x)</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 區塊 2: 雙引擎決策區 (Mobile) -->
+  <section class="flex flex-col gap-3">
+    <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+      <span>🎯</span> 雙引擎決策動態
+    </div>
+    
+    <!-- Engine A Card -->
+    <div class="bg-[#111827] border border-[#1F2937] rounded-xl p-4 flex flex-col gap-2.5">
+      <div class="flex items-center justify-between">
+        <span class="text-sm font-bold text-white">Engine A · 5M S3_EXT_FADE</span>
+        <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-950 text-emerald-400 border border-emerald-800/40">活躍監控</span>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-xs font-mono pt-1">
+        <div class="p-2 rounded bg-[#0B1120] border border-[#1F2937]">
+          <span class="text-slate-400">做多觸發價</span>
+          <div class="text-emerald-400 font-bold text-sm">6,038.50</div>
+        </div>
+        <div class="p-2 rounded bg-[#0B1120] border border-[#1F2937]">
+          <span class="text-slate-400">做空觸發價</span>
+          <div class="text-rose-400 font-bold text-sm">6,058.25</div>
         </div>
       </div>
     </div>
 
-    <!-- 戶外監控與安全狀態列 (方案 B Cloudflare + 方案 C Telegram) -->
-    <div id="remote-access-card" class="bg-indigo-950/40 border border-indigo-500/25 rounded-xl px-3 py-2 flex items-center justify-between text-xs">
-      <div class="flex items-center space-x-2 truncate">
-        <span class="text-base">⚡</span>
-        <div class="truncate">
-          <div class="font-bold text-indigo-200 flex items-center gap-1.5">
-            <span>Cloudflare 戶外隧道</span>
-            <span id="tunnel-badge" class="px-1.5 py-0.2 rounded text-[10px] bg-indigo-500/20 text-indigo-300 font-semibold">檢測中</span>
+    <!-- Engine B Card -->
+    <div class="bg-[#111827] border border-[#1F2937] rounded-xl p-4 flex flex-col gap-2.5">
+      <div class="flex items-center justify-between">
+        <span class="text-sm font-bold text-white">Engine B · 1H R1_FIB618</span>
+        <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-950 text-amber-300 border border-amber-800/60">ARMED 掛單</span>
+      </div>
+      <div class="p-2.5 rounded bg-amber-950/40 border border-amber-600/40 flex items-center justify-between">
+        <div>
+          <span class="text-xs text-amber-200">61.8% 限價掛單價</span>
+          <div class="text-lg font-bold font-mono text-amber-300">6,028.50</div>
+        </div>
+        <div class="text-right">
+          <span class="text-xs text-rose-300">預估止損 (SL)</span>
+          <div class="text-sm font-bold font-mono text-rose-300">6,018.00</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 區塊 3: 持倉區域 (Mobile 2x3 Grid) -->
+  <section class="flex flex-col gap-3">
+    <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+      <span>📊</span> 即時持倉與天梯
+    </div>
+    
+    <div id="m-positions-container" class="flex flex-col gap-3">
+      <!-- Active Position Card with 2x3 Grid -->
+      <div class="bg-[#111827] border border-[#1F2937] rounded-xl p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-xs font-bold bg-[#1F2937] text-emerald-400">Engine A</span>
+            <span class="px-2 py-0.5 rounded text-xs font-bold bg-emerald-500/20 text-emerald-300">LONG</span>
+            <span class="text-xs text-slate-300 font-mono">18 MES</span>
           </div>
-          <div class="text-[10px] text-indigo-300/70 truncate" id="tunnel-url-desc">安全的端對端加密連接</div>
-        </div>
-      </div>
-      <div class="flex items-center gap-1">
-        <span id="tg-badge" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-500/15 text-blue-400 border border-blue-500/30 flex items-center gap-1">
-          <span>✈️</span>
-          <span>TG 推播已就緒</span>
-        </span>
-      </div>
-    </div>
-
-    <!-- 🔥 V14.0_O 實盤＋影子策略六策略對照 (V14 Hub, 每 1H 收盤更新) -->
-    <div id="m-v14-section" class="bg-[var(--card)] border border-indigo-500/20 rounded-xl p-3 shadow-sm space-y-2">
-      <div class="flex items-center justify-between">
-        <span class="text-xs font-bold text-white">🔥 V14 六策略實盤＋影子對照</span>
-        <span class="text-[10px] font-mono text-[var(--muted)]" id="m-v14-updated">--</span>
-      </div>
-      <div id="m-v14-live-summary" class="grid grid-cols-3 gap-1.5 text-center text-[11px]"></div>
-      <div class="overflow-x-auto">
-        <table class="w-full text-[11px]">
-          <thead><tr class="text-left text-[var(--muted)] border-b border-[var(--border)]"><th class="py-1 pr-1">策略</th><th class="py-1 pr-1">淨值</th><th class="py-1 pr-1">回報</th><th class="py-1 pr-1">當日</th><th class="py-1 pr-1">勝率</th><th class="py-1">持倉</th></tr></thead>
-          <tbody id="m-v14-leaderboard-body"><tr><td colspan="6" class="py-2 text-[var(--muted)]">載入 V14 數據中…</td></tr></tbody>
-        </table>
-      </div>
-      <p class="text-[10px] text-[var(--muted)]">V13 已於 2026-12-04 停用；V14 交易明細見每日 Drive 報告（美東 17:00）。</p>
-    </div>
-
-    <!-- ⚡ V14.0_O 決策區 (5M 訊號判定) -->
-    <div id="m-v14-decision" class="bg-[var(--card)] border border-indigo-500/20 rounded-xl p-3 shadow-sm space-y-2">
-      <div class="flex items-center justify-between">
-        <span class="text-xs font-bold text-white">⚡ V14.0_O 決策區 (5M)</span>
-        <span class="text-[10px] font-mono text-[var(--muted)]" id="m-v14-dec-updated">--</span>
-      </div>
-      <div id="m-v14-dec-signal" class="p-2 rounded-lg bg-black/20 border border-white/5 text-[11px] font-bold">載入 V14 決策數據中…</div>
-      <div id="m-v14-dec-features" class="grid grid-cols-4 gap-1.5 bg-black/20 rounded-lg p-2 text-center font-mono text-[11px]"></div>
-      <div class="space-y-1.5 text-[11px]">
-        <div class="flex items-center justify-between p-1.5 rounded-lg bg-black/20 border border-white/5">
-          <span class="text-[var(--muted)]">S1 5M 箱體反轉:</span>
-          <span id="m-v14-dec-s1" class="font-bold">--</span>
-        </div>
-        <div class="flex items-center justify-between p-1.5 rounded-lg bg-black/20 border border-white/5">
-          <span class="text-[var(--muted)]">S3 5M 乖離回歸:</span>
-          <span id="m-v14-dec-s3" class="font-bold">--</span>
-        </div>
-        <div id="m-v14-dec-gates" class="p-1.5 rounded-lg bg-black/20 border border-white/5 text-[10px] text-[var(--muted)]"></div>
-        <div id="m-v14-dec-pos" class="p-1.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-[10px] text-blue-300"></div>
-      </div>
-    </div>
-
-    <!-- 📋 V14 最新 10 對成交 (實盤＋影子) -->
-    <div id="m-v14-trades" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-2.5 shadow-sm">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center space-x-2">
-          <span class="text-base">📋</span>
-          <div>
-            <div class="text-xs font-bold text-white flex items-center gap-1.5">
-              <span>V14 最新 10 對成交</span>
-              <span id="m-v14-trades-count" class="px-1.5 py-0.2 rounded text-[10px] font-bold bg-blue-500/15 text-blue-400 border border-blue-500/25">0 組</span>
-            </div>
-            <div class="text-[10px] text-[var(--muted)]">實盤 V14.0_O ＋ 5 影子策略</div>
-          </div>
-        </div>
-        <div class="flex items-center gap-1 text-[10px]" id="m-v14-trades-filters">
-          <button onclick="setV14TradesFilter('all', this)" class="px-2 py-0.5 rounded font-bold text-white bg-blue-500/20">全部</button>
-          <button onclick="setV14TradesFilter('LIVE', this)" class="px-2 py-0.5 rounded text-[var(--muted)]">實盤</button>
-          <button onclick="setV14TradesFilter('SHADOW', this)" class="px-2 py-0.5 rounded text-[var(--muted)]">影子</button>
-        </div>
-      </div>
-      <div class="overflow-x-auto">
-        <table class="w-full text-[11px]">
-          <thead><tr class="text-left text-[var(--muted)] border-b border-[var(--border)]"><th class="py-1 pr-1">策略</th><th class="py-1 pr-1">方向</th><th class="py-1 pr-1">盈虧</th><th class="py-1 pr-1">原因</th><th class="py-1">狀態</th></tr></thead>
-          <tbody id="m-v14-trades-body"><tr><td colspan="5" class="py-2 text-[var(--muted)]">載入 V14 成交中…</td></tr></tbody>
-        </table>
-      </div>
-    </div>
-
-    <!-- 帳戶總覽卡片 (2x2 Grid) -->
-    <div id="m-v13-kpi" class="grid grid-cols-2 gap-2.5">
-      <!-- 淨清算值 -->
-      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 shadow-sm">
-        <div class="text-[11px] text-[var(--muted)] font-medium">帳戶淨清算值 (HKD)</div>
-        <div class="text-lg font-bold text-white mt-1 tracking-tight" id="val-equity">--</div>
-        <div class="text-[10px] text-emerald-400 mt-0.5" id="val-equity-usd">≈ $-- USD</div>
-      </div>
-
-      <!-- 今日損益 -->
-      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 shadow-sm">
-        <div class="text-[11px] text-[var(--muted)] font-medium">雙盤浮動損益 (HKD)</div>
-        <div class="text-lg font-bold mt-1 tracking-tight" id="val-unrealized-pnl">--</div>
-        <div class="text-[10px] text-[var(--muted)] mt-0.5" id="val-realized-pnl">已實現: HK$ 0.00</div>
-      </div>
-
-      <!-- 可用資金 -->
-      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 shadow-sm">
-        <div class="text-[11px] text-[var(--muted)] font-medium">可用資金 (Available)</div>
-        <div class="text-base font-bold text-blue-400 mt-1" id="val-avail">--</div>
-        <div class="text-[10px] text-[var(--muted)] mt-0.5">即時流動性安全</div>
-      </div>
-
-      <!-- 保證金佔用 -->
-      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 shadow-sm">
-        <div class="text-[11px] text-[var(--muted)] font-medium">保證金佔用 (Margin)</div>
-        <div class="text-base font-bold text-amber-400 mt-1" id="val-margin">--</div>
-        <div class="text-[10px] text-[var(--muted)] mt-0.5" id="val-margin-ratio">佔比: 0.0%</div>
-      </div>
-    </div>
-
-    <!-- 實時策略偵測狀態與開平倉就緒矩陣 (Mobile Compact) -->
-    <div id="m-v13-telemetry" class="bg-[var(--card)] border border-indigo-500/20 rounded-xl p-3 shadow-sm space-y-2">
-      <div class="flex items-center justify-between pb-1.5 border-b border-[var(--border)]">
-        <div class="flex items-center gap-1.5">
-          <span class="text-sm">📊</span>
-          <span class="text-xs font-bold text-white">實時偵測與開平倉就緒矩陣 · V13 已停用</span>
-        </div>
-        <span id="m-tele-deadzone" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
-          時段正常
-        </span>
-      </div>
-
-      <!-- 4 指標微縮網格 -->
-      <div class="grid grid-cols-4 gap-1.5 bg-black/20 rounded-lg p-2 text-center font-mono">
-        <div>
-          <div class="text-[9px] text-[var(--muted)]">1H ATR</div>
-          <div class="text-[11px] font-bold text-white" id="m-tele-atr">--</div>
-        </div>
-        <div>
-          <div class="text-[9px] text-[var(--muted)]">1H ADX</div>
-          <div class="text-[11px] font-bold" id="m-tele-adx">--</div>
-        </div>
-        <div>
-          <div class="text-[9px] text-[var(--muted)]">1H RSI(2)</div>
-          <div class="text-[11px] font-bold" id="m-tele-rsi">--</div>
-        </div>
-        <div>
-          <div class="text-[9px] text-[var(--muted)]">箱體寬度</div>
-          <div class="text-[11px] font-bold text-indigo-400" id="m-tele-box">--</div>
-        </div>
-      </div>
-
-      <!-- S1 & S2 就緒摘要 -->
-      <div class="space-y-1.5 text-[11px]">
-        <div class="flex items-center justify-between p-1.5 rounded-lg bg-black/20 border border-white/5">
-          <span class="text-[var(--muted)]">S1 16H 箱體反轉:</span>
-          <span id="m-tele-s1" class="font-bold text-amber-400">🟡 巡航等待 (箱體內浮動)</span>
-        </div>
-        <div class="flex items-center justify-between p-1.5 rounded-lg bg-black/20 border border-white/5">
-          <span class="text-[var(--muted)]">S2 恐慌極值反彈:</span>
-          <span id="m-tele-s2" class="font-bold text-slate-400">⚪ 常態監控 (無恐慌)</span>
-        </div>
-        <div class="flex items-center justify-between p-1.5 rounded-lg bg-black/20 border border-white/5">
-          <span class="text-[var(--muted)]">S3-F 高 ADX 衰竭:</span>
-          <span id="m-tele-s3" class="font-bold text-slate-400">⚪ 高 ADX 監控中</span>
-        </div>
-        <div id="m-tele-pos" class="p-1.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-[10px] text-blue-300">
-          ⚪ 目前全空倉待命中，等待 1H 觸及邊緣或出現恐慌拋售。
-        </div>
-        <div id="m-sched-bar" class="p-1.5 rounded-lg bg-black/20 border border-white/5 text-[11px] space-y-1">
-          <div class="flex items-center justify-between"><span class="text-[var(--muted)]">⚡ 調度總覽:</span><span id="m-sched-active" class="font-bold">空倉</span></div>
-          <div class="flex items-center justify-between"><span class="text-[var(--muted)]">可被搶佔:</span><span id="m-sched-preempt" class="font-bold">—</span></div>
-          <div class="flex items-center justify-between"><span class="text-[var(--muted)]">36h 倒數 / 張數:</span><span id="m-sched-count" class="font-bold">—</span></div>
-          <div id="m-sched-pending" class="hidden text-amber-400 font-bold"></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 策略 1: V13.0 三引擎單倉旗艦實盤版 (MES 100% 核心池) -->
-    <div id="m-v13-mes-card" class="bg-[var(--card)] border border-blue-500/20 rounded-xl p-3.5 shadow-sm space-y-2.5 relative overflow-hidden">
-      <div class="absolute top-0 right-0 w-24 h-24 bg-blue-500/5 rounded-full blur-xl pointer-events-none"></div>
-
-      <!-- 策略頂部標籤 -->
-      <div class="flex items-center justify-between">
-        <div class="flex items-center space-x-2">
-          <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
-          <div>
-            <div class="text-xs font-bold text-white flex items-center gap-1.5">
-              <span>V13.0 三引擎單倉旗艦 （標普）</span>
-              <span class="px-1.5 py-0.2 rounded text-[10px] bg-blue-500/15 text-blue-400 border border-blue-500/25">
-                權重 100% • 核心池
-              </span>
-            </div>
-            <div class="text-[10px] text-[var(--muted)]" id="v43-contract-tag">合約: MESZ6 (CME)</div>
+          <div class="text-right">
+            <div class="text-lg font-bold text-emerald-400 mono">+$832.50</div>
+            <div class="text-[11px] text-slate-400 font-mono">+1.35R</div>
           </div>
         </div>
 
-        <div id="v43-pos-badge" class="px-2 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-slate-400 border border-slate-700">
-          無持倉
-        </div>
-      </div>
-
-      <!-- 即時報價與持倉數據 -->
-      <div class="grid grid-cols-3 gap-2 bg-black/20 rounded-lg p-2.5 border border-white/5 text-center">
-        <div>
-          <div class="text-[10px] text-[var(--muted)]">即時市價</div>
-          <div class="text-xs font-bold text-white mt-0.5" id="v43-price">--</div>
-        </div>
-        <div>
-          <div class="text-[10px] text-[var(--muted)]">持倉均價</div>
-          <div class="text-xs font-bold text-white mt-0.5" id="v43-entry">--</div>
-        </div>
-        <div>
-          <div class="text-[10px] text-[var(--muted)]">浮動盈虧 (HKD)</div>
-          <div class="text-xs font-bold mt-0.5" id="v43-pnl">--</div>
-        </div>
-      </div>
-
-      <!-- 操作按鈕列 -->
-      <div class="flex items-center gap-2 pt-1">
-        <button onclick="promptManualClose('MES')" class="flex-1 py-2 px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-400 border border-rose-500/30 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition-all">
-          <span>🛑</span>
-          <span>手動平倉 MES</span>
-        </button>
-
-        <button id="v43-toggle-btn" onclick="toggleStrategy('v43')" class="py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold flex items-center justify-center gap-1 active:scale-95 transition-all">
-          <span id="v43-toggle-text">暫停</span>
-        </button>
-      </div>
-    </div>
-
-    <!-- 策略 2: V13.0 MNQ 已停用 (待命) -->
-    <div id="mobile-mnq-section" class="bg-[var(--card)] border border-emerald-500/20 rounded-xl p-3.5 shadow-sm space-y-2.5 relative overflow-hidden">
-      <div class="absolute top-0 right-0 w-24 h-24 bg-emerald-500/5 rounded-full blur-xl pointer-events-none"></div>
-
-      <!-- 策略頂部標籤 -->
-      <div class="flex items-center justify-between">
-        <div class="flex items-center space-x-2">
-          <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-          <div>
-            <div class="text-xs font-bold text-white flex items-center gap-1.5">
-              <span>V13.0 已停用 (MNQ)</span>
-              <span class="px-1.5 py-0.2 rounded text-[10px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
-                權重 0% • 待命監控
-              </span>
-            </div>
-            <div class="text-[10px] text-[var(--muted)]" id="v50-contract-tag">合約: MNQZ6 (CME)</div>
+        <!-- 2x3 Grid for Mobile -->
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <div class="p-2 rounded bg-[#0B1120] border border-[#1F2937]">
+            <span class="text-slate-400 block mb-0.5">入場價 (Entry)</span>
+            <span class="price-pill text-white">6,042.25</span>
+          </div>
+          <div class="p-2 rounded bg-sky-950/40 border border-sky-600/40">
+            <span class="text-sky-200 block mb-0.5">當前止損 (已保本)</span>
+            <span class="price-pill text-sky-300">6,042.50</span>
+          </div>
+          <div class="p-2 rounded bg-[#0B1120] border border-[#1F2937]">
+            <span class="text-slate-400 block mb-0.5">保本觸發 (BE)</span>
+            <span class="price-pill text-slate-300">6,046.75</span>
+          </div>
+          <div class="p-2 rounded bg-[#0B1120] border border-[#1F2937] opacity-80">
+            <span class="text-emerald-400 block mb-0.5">TP1 (1.2R) ✓</span>
+            <span class="price-pill text-emerald-400 line-through">6,050.50</span>
+          </div>
+          <div class="p-2 rounded bg-[#0B1120] border border-[#1F2937]">
+            <span class="text-slate-400 block mb-0.5">TP2 (2.2R)</span>
+            <span class="price-pill text-emerald-300">6,057.25</span>
+          </div>
+          <div class="p-2 rounded bg-[#0B1120] border border-[#1F2937]">
+            <span class="text-slate-400 block mb-0.5">TP3 (3.2R)</span>
+            <span class="price-pill text-emerald-300">6,064.00</span>
           </div>
         </div>
 
-        <div id="v50-pos-badge" class="px-2 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-slate-400 border border-slate-700">
-          無持倉
-        </div>
-      </div>
-
-      <!-- 即時報價與持倉數據 -->
-      <div class="grid grid-cols-3 gap-2 bg-black/20 rounded-lg p-2.5 border border-white/5 text-center">
-        <div>
-          <div class="text-[10px] text-[var(--muted)]">即時市價</div>
-          <div class="text-xs font-bold text-white mt-0.5" id="v50-price">--</div>
-        </div>
-        <div>
-          <div class="text-[10px] text-[var(--muted)]">持倉均價</div>
-          <div class="text-xs font-bold text-white mt-0.5" id="v50-entry">--</div>
-        </div>
-        <div>
-          <div class="text-[10px] text-[var(--muted)]">浮動盈虧 (HKD)</div>
-          <div class="text-xs font-bold mt-0.5" id="v50-pnl">--</div>
-        </div>
-      </div>
-
-      <!-- 操作按鈕列 -->
-      <div class="flex items-center gap-2 pt-1">
-        <button onclick="promptManualClose('MNQ')" class="flex-1 py-2 px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-400 border border-rose-500/30 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition-all">
-          <span>🛑</span>
-          <span>手動平倉 MNQ</span>
-        </button>
-
-        <button id="v50-toggle-btn" onclick="toggleStrategy('v50')" class="py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold flex items-center justify-center gap-1 active:scale-95 transition-all">
-          <span id="v50-toggle-text">暫停</span>
-        </button>
-      </div>
-    </div>
-
-    <!-- 全局緊急一鍵全平 (ALL) -->
-    <div id="m-emergency-flat" class="pt-1">
-      <button onclick="promptManualClose('ALL')" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white font-bold text-xs shadow-md shadow-rose-600/20 flex items-center justify-center gap-2 active:scale-98 transition-all">
-        <span class="text-sm">🚨</span>
-        <span>緊急全平所有合約 (MES + MNQ 一鍵全出)</span>
-      </button>
-    </div>
-
-    <!-- 當日真實成交流水紀錄 (Trade History) -->
-    <div id="m-v13-history" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-2.5 shadow-sm">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center space-x-2">
-          <span class="text-base">📋</span>
-          <div>
-            <div class="text-xs font-bold text-white flex items-center gap-1.5">
-              <span>當日成交流水紀錄</span>
-              <span id="trades-count-badge" class="px-1.5 py-0.2 rounded text-[10px] font-bold bg-blue-500/15 text-blue-400 border border-blue-500/25">
-                0 筆
-              </span>
-            </div>
-            <div class="text-[10px] text-[var(--muted)]">IBKR 實盤與模擬盤逐筆成交明細</div>
-          </div>
-        </div>
-
-        <!-- 篩選標籤列 -->
-        <div class="flex items-center gap-1 bg-black/30 p-0.5 rounded-lg border border-white/5 text-[10px]">
-          <button id="filter-btn-all" onclick="setTradeFilter('ALL')" class="px-2 py-0.5 rounded font-bold bg-blue-600 text-white transition-all">全部</button>
-          <button id="filter-btn-mes" onclick="setTradeFilter('MES')" class="px-2 py-0.5 rounded font-medium text-[var(--muted)] hover:text-white transition-all">MES</button>
-          <button id="filter-btn-mnq" onclick="setTradeFilter('MNQ')" class="px-2 py-0.5 rounded font-medium text-[var(--muted)] hover:text-white transition-all">MNQ</button>
-        </div>
-      </div>
-
-      <!-- 成交卡片垂直列表 (附自適應滾動) -->
-      <div id="trades-container" class="space-y-2 max-h-80 overflow-y-auto pr-0.5">
-        <div class="text-[var(--muted)] text-center py-5 text-xs bg-black/20 rounded-lg border border-white/5 space-y-1">
-          <div class="text-base">☕</div>
-          <div class="font-bold text-slate-300">目前尚無成交紀錄</div>
-          <div class="text-[10px] text-[var(--muted)]">V13 歷史成交流水（截至 2026-12-04）</div>
+        <div class="pt-2 border-t border-[#1F2937] flex items-center justify-between text-xs font-mono text-slate-400">
+          <span>現價: <strong class="text-white">6,051.50</strong></span>
+          <span class="text-amber-400 font-bold">倒數 185 分鐘</span>
         </div>
       </div>
     </div>
+  </section>
 
-    <!-- 雲端報告與 Google Drive 快速通道 -->
-    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-2.5">
-      <div class="flex items-center justify-between">
-        <div class="text-xs font-bold text-white flex items-center gap-1.5">
-          <span>☁️</span>
-          <span>每日結算雲端報告 (Google Drive)</span>
-        </div>
-        <button onclick="pushToGDrive()" class="text-[11px] text-blue-400 hover:text-blue-300 flex items-center gap-1 font-semibold">
-          <span>🔄</span>
-          <span>即時推播</span>
-        </button>
+  <!-- 區塊 4: 影子策略概況 (Mobile) -->
+  <section class="flex flex-col gap-3">
+    <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+      <span>👥</span> 影子策略平行對比
+    </div>
+    <div class="bg-[#111827] border border-[#1F2937] rounded-xl p-3 flex flex-col gap-2" id="m-shadow-container">
+      <!-- Injected by JS -->
+    </div>
+  </section>
+
+  <!-- 區塊 5: 最近成交 (Mobile) -->
+  <section class="flex flex-col gap-3">
+    <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+      <span>📋</span> 最近成交紀錄
+    </div>
+    <div class="bg-[#111827] border border-[#1F2937] rounded-xl p-3 flex flex-col gap-2" id="m-trades-container">
+      <!-- Injected by JS -->
+    </div>
+  </section>
+
+  <!-- 區塊 6: 核心績效 KPI (Mobile) -->
+  <section class="flex flex-col gap-3">
+    <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+      <span>📈</span> 核心績效 KPI
+    </div>
+    <div class="grid grid-cols-2 gap-2">
+      <div class="p-3 rounded-xl bg-[#111827] border border-[#1F2937]">
+        <div class="text-xs text-slate-400">累計淨利</div>
+        <div class="text-lg font-bold text-emerald-400 mono">+$18,450</div>
+        <div class="text-[11px] text-slate-500 font-mono">+61.5% 報酬</div>
       </div>
-
-      <div class="grid grid-cols-2 gap-2 text-xs">
-        <a id="link-gdoc" href="#" target="_blank" class="p-2.5 rounded-lg bg-blue-500/10 border border-blue-500/20 flex items-center space-x-2 text-blue-300 active:bg-blue-500/20">
-          <span class="text-base">📄</span>
-          <div class="truncate">
-            <div class="font-bold truncate">Google 文件</div>
-            <div class="text-[10px] text-[var(--muted)]">深度分析報告</div>
-          </div>
-        </a>
-
-        <a id="link-gsheet" href="#" target="_blank" class="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center space-x-2 text-emerald-300 active:bg-emerald-500/20">
-          <span class="text-base">📊</span>
-          <div class="truncate">
-            <div class="font-bold truncate">Google 試算表</div>
-            <div class="text-[10px] text-[var(--muted)]">每日損益匯總</div>
-          </div>
-        </a>
+      <div class="p-3 rounded-xl bg-[#111827] border border-[#1F2937]">
+        <div class="text-xs text-slate-400">月度勝率</div>
+        <div class="text-lg font-bold text-emerald-400 mono">80.8%</div>
+        <div class="text-[11px] text-slate-500 font-mono">21/26 獲利月</div>
+      </div>
+      <div class="p-3 rounded-xl bg-[#111827] border border-[#1F2937]">
+        <div class="text-xs text-slate-400">年化 CAGR</div>
+        <div class="text-lg font-bold text-white mono">48.6%</div>
+        <div class="text-[11px] text-slate-500 font-mono">Calmar 12.6</div>
+      </div>
+      <div class="p-3 rounded-xl bg-[#111827] border border-[#1F2937]">
+        <div class="text-xs text-slate-400">盈虧比 / AvgR</div>
+        <div class="text-lg font-bold text-white mono">2.57x</div>
+        <div class="text-[11px] text-slate-500 font-mono">+1.68R 均值</div>
       </div>
     </div>
-
-    <!-- 最近連線與事件稽核 -->
-    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2">
-      <div class="flex items-center justify-between text-xs">
-        <span class="font-bold text-slate-300 flex items-center gap-1.5">
-          <span>🛡️</span>
-          <span>系統防護與連線動態</span>
-        </span>
-        <span class="text-[10px] text-[var(--muted)]" id="incident-count">正常</span>
-      </div>
-      <div id="incidents-container" class="space-y-1.5 text-[11px]">
-        <div class="text-[var(--muted)] text-center py-2">連線狀態良好，無重大異常事件</div>
-      </div>
-    </div>
-
-  </main>
-
-  <!-- 手機底部快捷說明 -->
-  <footer class="text-center text-[10px] text-[var(--muted)] py-3 px-4 border-t border-[var(--border)] safe-bottom">
-    提示：點選 Safari 分享按鈕選擇「加入主畫面」，即可獲得原生 App 體驗。
-  </footer>
-
-  <!-- 手動平倉安全二次確認彈窗 (Confirmation Modal) -->
-  <div id="close-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
-    <div class="bg-[#111827] border border-rose-500/40 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
-      <div class="w-12 h-12 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center text-2xl mx-auto">
-        🛑
-      </div>
-      
-      <div class="text-center space-y-1.5">
-        <h3 class="text-base font-bold text-white" id="modal-title">確認手動平倉？</h3>
-        <p class="text-xs text-rose-200/80 leading-relaxed" id="modal-desc">
-          此操作將立即撤銷該合約的現有未成交掛單，並以市價單（Market Order）即時清空持倉！
-        </p>
-      </div>
-
-      <div class="bg-black/30 rounded-xl p-3 border border-white/5 space-y-1 text-xs">
-        <div class="flex justify-between text-[var(--muted)]">
-          <span>目標標的:</span>
-          <span class="font-bold text-white" id="modal-target">MES</span>
-        </div>
-        <div class="flex justify-between text-[var(--muted)]">
-          <span>當前持倉狀態:</span>
-          <span class="font-bold" id="modal-pos-status">好倉 1 張</span>
-        </div>
-        <div class="flex justify-between text-[var(--muted)]">
-          <span>未實現盈虧:</span>
-          <span class="font-bold" id="modal-pnl">+$0.00</span>
-        </div>
-      </div>
-
-      <div class="flex items-center gap-2 pt-1">
-        <button onclick="closeModal()" class="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs transition-all active:scale-95">
-          取消操作
-        </button>
-        <button id="modal-confirm-btn" onclick="executeManualClose()" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition-all active:scale-95 shadow-md shadow-rose-600/30">
-          確認執行平倉
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- 安全 PIN 碼解鎖彈窗 (PIN Auth Modal) -->
-  <div id="pin-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
-    <div class="bg-[#111827] border border-indigo-500/40 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
-      <div class="w-12 h-12 rounded-full bg-indigo-500/20 text-indigo-400 flex items-center justify-center text-2xl mx-auto">
-        🔐
-      </div>
-      
-      <div class="text-center space-y-1.5">
-        <h3 class="text-base font-bold text-white">安全解鎖授權</h3>
-        <p class="text-xs text-slate-300/80 leading-relaxed" id="pin-modal-desc">
-          公網遠端操作（手動平倉、切換策略等）需要輸入安全解鎖口令。
-        </p>
-      </div>
-
-      <div class="space-y-2">
-        <input type="password" id="pin-input" maxlength="32" placeholder="請輸入安全解鎖密碼 (AutoTrade)"
-          class="w-full bg-black/40 border border-slate-700 focus:border-indigo-500 rounded-xl px-4 py-3 text-center text-base tracking-widest font-mono text-white outline-none"
-          onkeydown="if(event.key==='Enter') verifyAndSavePin()">
-        <div id="pin-error" class="text-xs text-rose-400 text-center hidden">PIN 碼不正確，請重新輸入</div>
-      </div>
-
-      <div class="flex items-center gap-2 pt-1">
-        <button onclick="closePinModal()" class="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs transition-all active:scale-95">
-          取消
-        </button>
-        <button id="pin-verify-btn" onclick="verifyAndSavePin()" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs transition-all active:scale-95 shadow-md shadow-indigo-600/30">
-          確認解鎖
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Toast 提示組件 -->
-  <div id="toast" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-emerald-500 text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg transition-all duration-300 opacity-0 pointer-events-none flex items-center gap-1.5">
-    <span id="toast-icon">✓</span>
-    <span id="toast-msg">操作成功</span>
-  </div>
+  </section>
 
   <script>
-    let currentStatus = null;
-    let pendingSymbol = null;
-    let onPinSuccessCallback = null;
-    let currentTradeFilter = "ALL";
-    let cachedTrades = [];
-
-    function getAuthHeaders() {
-      const pin = localStorage.getItem("autotrade_pin") || "";
-      const headers = {"Content-Type": "application/json"};
-      if (pin) headers["X-Access-PIN"] = pin;
-      return headers;
-    }
-
-    function updatePinUI() {
-      const pin = localStorage.getItem("autotrade_pin");
-      const badge = document.getElementById("pin-badge");
-      const text = document.getElementById("pin-status-text");
-      if (pin) {
-        text.textContent = "已解鎖";
-        badge.className = "flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 active:scale-90 transition-transform";
-      } else {
-        text.textContent = "PIN";
-        badge.className = "flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700 active:scale-90 transition-transform";
-      }
-    }
-
-    function openPinModal(desc, callback) {
-      onPinSuccessCallback = callback || null;
-      const modal = document.getElementById("pin-modal");
-      const descEl = document.getElementById("pin-modal-desc");
-      if (desc) descEl.textContent = desc;
-      document.getElementById("pin-error").classList.add("hidden");
-      const input = document.getElementById("pin-input");
-      input.value = "";
-      modal.classList.remove("hidden");
-      setTimeout(() => input.focus(), 100);
-    }
-
-    function closePinModal() {
-      document.getElementById("pin-modal").classList.add("hidden");
-      onPinSuccessCallback = null;
-    }
-
-    async function verifyAndSavePin() {
-      const input = document.getElementById("pin-input");
-      const pin = input.value.trim();
-      const errEl = document.getElementById("pin-error");
-      const btn = document.getElementById("pin-verify-btn");
-
-      if (!pin) {
-        errEl.textContent = "請輸入 6 位數安全 PIN 碼";
-        errEl.classList.remove("hidden");
-        return;
-      }
-
-      btn.textContent = "驗證中...";
-      btn.disabled = true;
-
+    async function fetchMobileData() {
       try {
-        const res = await fetch("/api/auth/verify", {
-          method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({pin: pin})
-        });
-        const data = await res.json();
-        if (res.ok && data.valid) {
-          localStorage.setItem("autotrade_pin", pin);
-          updatePinUI();
-          closePinModal();
-          showToast("✓ PIN 碼解鎖成功！");
-          if (onPinSuccessCallback) {
-            const cb = onPinSuccessCallback;
-            onPinSuccessCallback = null;
-            cb();
-          }
-        } else {
-          errEl.textContent = data.message || "PIN 碼錯誤，請重新輸入";
-          errEl.classList.remove("hidden");
-          if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
-        }
-      } catch (e) {
-        errEl.textContent = "驗證伺服器連線失敗: " + e.message;
-        errEl.classList.remove("hidden");
-      } finally {
-        btn.textContent = "確認解鎖";
-        btn.disabled = false;
-      }
-    }
-
-    function showToast(msg, isError = false) {
-      const toast = document.getElementById("toast");
-      const icon = document.getElementById("toast-icon");
-      const text = document.getElementById("toast-msg");
-      icon.textContent = isError ? "⚠️" : "✓";
-      text.textContent = msg;
-      toast.className = `fixed top-5 left-1/2 -translate-x-1/2 z-50 ${isError ? 'bg-rose-600' : 'bg-emerald-600'} text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg transition-all duration-300 opacity-100 flex items-center gap-1.5`;
-      if (navigator.vibrate) navigator.vibrate(isError ? [100, 50, 100] : 80);
-      setTimeout(() => {
-        toast.className = toast.className.replace("opacity-100", "opacity-0 pointer-events-none");
-      }, 2500);
-    }
-
-    async function fetchStatus() {
-      try {
-        const res = await fetch("/trade_status.json?t=" + Date.now());
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const data = await res.json();
-        currentStatus = data;
-        renderStatus(data);
-      } catch (err) {
-        document.getElementById("conn-dot").className = "w-2 h-2 rounded-full bg-rose-500";
-        document.getElementById("conn-pill").className = "flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/25";
-        document.getElementById("conn-text").textContent = "伺服器未連線";
-      }
-    }
-
-    function renderStatus(data) {
-      // 頂部更新時間與帳號
-      document.getElementById("header-last-updated").textContent = "更新: " + (data.last_update ? data.last_update.split(" ")[1] : "剛剛");
-      if (data.account_id) document.getElementById("account-badge").textContent = data.account_id;
-
-      // 連線狀態與斷線重連橫幅
-      const reconnectBanner = document.getElementById("reconnect-banner");
-      const connDot = document.getElementById("conn-dot");
-      const connPill = document.getElementById("conn-pill");
-      const connText = document.getElementById("conn-text");
-
-      if (data.reconnecting) {
-        reconnectBanner.classList.remove("hidden");
-        document.getElementById("reconnect-title").textContent = `⚠️ 自動重新連線中 (第 ${data.reconnect_attempts || 1} 次)`;
-        document.getElementById("reconnect-desc").textContent = `檢測到連線中斷（可能因手機端登入擠出）。守護進程正自動重新握手（間隔 ${data.reconnect_delay || 5} 秒）...`;
-        connDot.className = "w-2 h-2 rounded-full bg-amber-400 animate-ping";
-        connPill.className = "flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/25";
-        connText.textContent = "自動重連中";
-      } else if (data.ibkr_connected) {
-        reconnectBanner.classList.add("hidden");
-        connDot.className = "w-2 h-2 rounded-full bg-emerald-400";
-        connPill.className = "flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25";
-        connText.textContent = "即時連線中";
-      } else {
-        reconnectBanner.classList.remove("hidden");
-        document.getElementById("reconnect-title").textContent = "IBKR 離線";
-        document.getElementById("reconnect-desc").textContent = "未連接至 IB Gateway (端口 4004/7497)，等待重試...";
-        connDot.className = "w-2 h-2 rounded-full bg-rose-500";
-        connPill.className = "flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/25";
-        connText.textContent = "離線";
-      }
-
-      // 報價數據流狀態指示燈 (Type 1 實時 vs Type 3 延遲)
-      const mktPill = document.getElementById("mkt-data-pill");
-      const mktDot = document.getElementById("mkt-data-dot");
-      const mktText = document.getElementById("mkt-data-text");
-      if (mktPill && mktDot && mktText) {
-        if (data.market_data_status === "COMPETING_SESSION") {
-          mktPill.className = "flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30";
-          mktDot.className = "w-1.5 h-1.5 rounded-full bg-rose-400";
-          mktText.textContent = "他端搶佔(10197)";
-        } else if (data.market_data_status === "REAL_TIME" || (!data.market_data_status && data.market_data_type === 1)) {
-          mktPill.className = "flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25";
-          mktDot.className = "w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse";
-          mktText.textContent = "CME 實時";
-        } else {
-          mktPill.className = "flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/25";
-          mktDot.className = "w-1.5 h-1.5 rounded-full bg-amber-400";
-          mktText.textContent = "延遲 (待重啟Gateway)";
-        }
-      }
-
-      // 帳戶指標
-      const eq = data.equity || 0;
-      document.getElementById("val-equity").textContent = "$" + eq.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-      const eqUsd = data.capital_allocation && data.capital_allocation.total_equity_usd ? data.capital_allocation.total_equity_usd : (eq / 7.78);
-      document.getElementById("val-equity-usd").textContent = `≈ $${eqUsd.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})} USD`;
-
-      const curr = data.currency || "HKD";
-      const fxRate = Number(data.fx_rate_usd_hkd) || 7.78;
-      const fmtHkd = (v) => {
-        const n = Number(v) || 0;
-        const absStr = Math.abs(n).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-        if (n > 0) return `+HK$ ${absStr}`;
-        if (n < 0) return `-HK$ ${absStr}`;
-        return "HK$ 0.00";
-      };
-
-      const v43 = data.v43 || {};
-      const v50 = data.v50 || {};
-      const v43Pos = v43.active_position;
-      const v50Pos = v50.active_position;
-      const p43UHkd = v43Pos ? (v43Pos.unrealized_pnl_hkd !== undefined ? Number(v43Pos.unrealized_pnl_hkd) : ((Number(v43Pos.unrealized_pnl) || 0) * fxRate)) : 0;
-      const p50UHkd = v50Pos ? (v50Pos.unrealized_pnl_hkd !== undefined ? Number(v50Pos.unrealized_pnl_hkd) : ((Number(v50Pos.unrealized_pnl) || 0) * fxRate)) : 0;
-
-      const hasActivePos = (v43Pos && v43Pos.contracts > 0) || (v50Pos && v50Pos.contracts > 0);
-      const uPnlHkd = hasActivePos
-        ? (p43UHkd + p50UHkd)
-        : (data.unrealized_pnl_hkd !== undefined
-          ? (Number(data.unrealized_pnl_hkd) || 0)
-          : (curr === "HKD" ? (Number(data.unrealized_pnl) || 0) : ((Number(data.unrealized_pnl) || 0) * fxRate)));
-
-      const uEl = document.getElementById("val-unrealized-pnl");
-      uEl.textContent = fmtHkd(uPnlHkd);
-      uEl.className = "text-lg font-bold mt-1 tracking-tight " + (uPnlHkd > 0 ? "text-emerald-400" : (uPnlHkd < 0 ? "text-rose-400" : "text-white"));
-
-      const rPnlHkd = data.realized_pnl_hkd !== undefined
-        ? (Number(data.realized_pnl_hkd) || 0)
-        : (curr === "HKD" ? (Number(data.realized_pnl) || 0) : ((Number(data.realized_pnl) || 0) * fxRate));
-      const rPnlUsd = data.realized_pnl_usd !== undefined
-        ? (Number(data.realized_pnl_usd) || 0)
-        : (rPnlHkd / (fxRate || 7.84));
-      const signUsd = rPnlUsd >= 0 ? "+" : "";
-      document.getElementById("val-realized-pnl").textContent = `已實現: ${fmtHkd(rPnlHkd)} (${signUsd}$${rPnlUsd.toFixed(2)} USD)`;
-
-      const avail = data.available_funds || 0;
-      document.getElementById("val-avail").textContent = "$" + avail.toLocaleString('en-US', {maximumFractionDigits: 0});
-
-      const margin = data.margin_requirement || 0;
-      document.getElementById("val-margin").textContent = "$" + margin.toLocaleString('en-US', {maximumFractionDigits: 0});
-      const ratio = eq > 0 ? ((margin / eq) * 100).toFixed(1) : "0.0";
-      document.getElementById("val-margin-ratio").textContent = `佔比: ${ratio}%`;
-
-      // 策略 1: V4.3 MES
-      document.getElementById("v43-contract-tag").textContent = "合約: " + (v43.active_contract || "MES 主力") + " (CME)";
-      document.getElementById("v43-price").textContent = v43.current_price ? v43.current_price.toFixed(2) : "--";
-
-      const v43Badge = document.getElementById("v43-pos-badge");
-      if (v43Pos && v43Pos.contracts > 0) {
-        const isLong = v43Pos.direction === "LONG";
-        v43Badge.textContent = (isLong ? "好倉 " : "淡倉 ") + v43Pos.contracts + " 張";
-        v43Badge.className = `px-2 py-0.5 rounded-full text-xs font-bold ${isLong ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-rose-500/20 text-rose-400 border border-rose-500/30'}`;
-        document.getElementById("v43-entry").textContent = v43Pos.entry_price ? v43Pos.entry_price.toFixed(2) : "--";
-        const pnlEl = document.getElementById("v43-pnl");
-        pnlEl.textContent = fmtHkd(p43UHkd);
-        pnlEl.className = "text-xs font-bold mt-0.5 " + (p43UHkd >= 0 ? "text-emerald-400" : "text-rose-400");
-      } else {
-        v43Badge.textContent = "無持倉";
-        v43Badge.className = "px-2 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-slate-400 border border-slate-700";
-        document.getElementById("v43-entry").textContent = "--";
-        document.getElementById("v43-pnl").textContent = "HK$ 0.00";
-        document.getElementById("v43-pnl").className = "text-xs font-bold mt-0.5 text-slate-400";
-      }
-
-      // 策略 2: V5.0 MNQ — V13-only 已停用時隱藏整個卡片 (DOM 保留，可隨時恢復)
-      const mMnqSec = document.getElementById("mobile-mnq-section");
-      if (mMnqSec) mMnqSec.style.display = (v50.trading_enabled === false) ? "none" : "";
-      document.getElementById("v50-contract-tag").textContent = "合約: " + (v50.active_contract || "MNQ 主力") + " (CME)";
-      document.getElementById("v50-price").textContent = v50.current_price ? v50.current_price.toFixed(2) : "--";
-
-      const v50Badge = document.getElementById("v50-pos-badge");
-      if (v50Pos && v50Pos.contracts > 0) {
-        const isLong = v50Pos.direction === "LONG";
-        v50Badge.textContent = (isLong ? "好倉 " : "淡倉 ") + v50Pos.contracts + " 張";
-        v50Badge.className = `px-2 py-0.5 rounded-full text-xs font-bold ${isLong ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-rose-500/20 text-rose-400 border border-rose-500/30'}`;
-        document.getElementById("v50-entry").textContent = v50Pos.entry_price ? v50Pos.entry_price.toFixed(2) : "--";
-        const pnlEl = document.getElementById("v50-pnl");
-        pnlEl.textContent = fmtHkd(p50UHkd);
-        pnlEl.className = "text-xs font-bold mt-0.5 " + (p50UHkd >= 0 ? "text-emerald-400" : "text-rose-400");
-      } else {
-        v50Badge.textContent = "無持倉";
-        v50Badge.className = "px-2 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-slate-400 border border-slate-700";
-        document.getElementById("v50-entry").textContent = "--";
-        document.getElementById("v50-pnl").textContent = "HK$ 0.00";
-        document.getElementById("v50-pnl").className = "text-xs font-bold mt-0.5 text-slate-400";
-      }
-
-      // 實時策略偵測狀態更新 (Mobile)
-      if (data.live_telemetry) {
-        const tele = data.live_telemetry;
-        const dzEl = document.getElementById("m-tele-deadzone");
-        if (dzEl) {
-          dzEl.textContent = tele.is_dead_zone ? "⚠️ 盤後沉寂期" : "🟢 活躍交易時段";
-          dzEl.className = tele.is_dead_zone
-            ? "px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/25"
-            : "px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25";
-        }
-        if (tele.indicators) {
-          const ind = tele.indicators;
-          const mAtr = document.getElementById("m-tele-atr");
-          if (mAtr) mAtr.textContent = ind.atr_1h ? Number(ind.atr_1h).toFixed(1) : "--";
-          const mAdx = document.getElementById("m-tele-adx");
-          if (mAdx) {
-            mAdx.textContent = ind.adx_1h ? Number(ind.adx_1h).toFixed(1) : "--";
-            mAdx.className = Number(ind.adx_1h) <= 22 ? "text-[11px] font-bold text-emerald-400" : "text-[11px] font-bold text-amber-400";
-          }
-          const mRsi = document.getElementById("m-tele-rsi");
-          if (mRsi) {
-            mRsi.textContent = ind.rsi2_1h ? Number(ind.rsi2_1h).toFixed(1) : "--";
-            mRsi.className = Number(ind.rsi2_1h) <= 6 ? "text-[11px] font-bold text-rose-400" : "text-[11px] font-bold text-white";
-          }
-          const mBox = document.getElementById("m-tele-box");
-          if (mBox) mBox.textContent = ind.box_width_atr ? `${ind.box_width_atr}x` : "--";
-        }
-        if (tele.s1_box) {
-          const mS1 = document.getElementById("m-tele-s1");
-          if (mS1) {
-            mS1.textContent = tele.s1_box.status_label || (tele.s1_box.ready ? "🟢 準備開火" : "🟡 巡航等待中");
-            mS1.className = tele.s1_box.ready ? "font-bold text-emerald-400" : "font-bold text-amber-400";
-          }
-        }
-        if (tele.s2_panic) {
-          const mS2 = document.getElementById("m-tele-s2");
-          if (mS2) {
-            mS2.textContent = tele.s2_panic.status_label || "⚪ 常態監控中";
-            mS2.className = tele.s2_panic.ready ? "font-bold text-emerald-400" : "font-bold text-slate-400";
-          }
-        }
-        if (tele.s3_exhaustion) {
-          const mS3 = document.getElementById("m-tele-s3");
-          if (mS3) {
-            mS3.textContent = tele.s3_exhaustion.status_label || "⚪ 高 ADX 監控中";
-            mS3.className = tele.s3_exhaustion.ready ? "font-bold text-rose-400" : "font-bold text-slate-400";
-          }
-        }
-        if (tele.scheduler) {
-          const sc = tele.scheduler;
-          const mAct = document.getElementById("m-sched-active");
-          if (mAct) {
-            mAct.textContent = sc.active_label || "空倉";
-            mAct.className = "font-bold " + (sc.active_subsystem === "S2_S2_1_PANIC" ? "text-emerald-400" : sc.active_subsystem === "S1_V11_1_BOX" ? "text-blue-400" : sc.active_subsystem === "S3_HIGH_ADX_EXHAUSTION" ? "text-rose-400" : "text-white");
-          }
-          const mPre = document.getElementById("m-sched-preempt");
-          if (mPre) {
-            mPre.textContent = sc.preempt_status_text || "—";
-            mPre.className = "font-bold " + (sc.preempt_status_text && sc.preempt_status_text.indexOf("可被") === 0 ? "text-amber-400" : "text-white");
-          }
-          const mCnt = document.getElementById("m-sched-count");
-          if (mCnt) {
-            const cd = (sc.hold_hours_elapsed === null || sc.hold_hours_elapsed === undefined) ? "—" : sc.hold_hours_elapsed.toFixed(1) + "h / " + Number(sc.hold_hours_limit || 36).toFixed(1) + "h";
-            mCnt.textContent = cd + " | " + (sc.used_micro_lots || 0) + "/" + (sc.max_micro_lots_cap || 60) + " MES" + " | DD " + (sc.throttle_pct !== undefined && sc.throttle_pct !== null ? sc.throttle_pct : 100) + "%";
-          }
-          const mPend = document.getElementById("m-sched-pending");
-          if (mPend) {
-            if (sc.pending_preempt) {
-              const pp = sc.pending_preempt;
-              mPend.textContent = "⚡ 強切待觸價: " + (pp.old_label || pp.old_subsystem) + " → " + (pp.new_label || pp.new_subsystem) + " @" + (pp.entry_limit_price !== undefined && pp.entry_limit_price !== null ? Number(pp.entry_limit_price).toFixed(2) : "--") + "，剩 " + (pp.seconds_remaining || 0) + " 秒";
-              mPend.classList.remove("hidden");
-            } else {
-              mPend.classList.add("hidden");
-              mPend.textContent = "";
-            }
-          }
-        }
-        if (tele.position_status) {
-          const mPos = document.getElementById("m-tele-pos");
-          if (mPos) {
-            if (tele.position_status.has_position) {
-              const p = tele.position_status;
-              mPos.innerHTML = `🔥 持倉中: <b>${p.symbol} ${(p.total_contracts || p.contracts)}張 ${p.direction}</b> @ ${p.entry_price.toFixed(2)} (持倉 ${p.hold_hours}h / 36h 止損餘 ${p.hours_until_time_stop}h)`;
-              mPos.className = "p-1.5 rounded-lg bg-blue-500/15 border border-blue-500/30 text-[10px] text-blue-300 font-mono";
-            } else {
-              mPos.textContent = "⚪ 目前全空倉待命中，三引擎正全天候持續掃描 1H/5M 結構。";
-              mPos.className = "p-1.5 rounded-lg bg-black/20 border border-white/5 text-[10px] text-[var(--muted)]";
-            }
-          }
-        }
-      }
-    }
-
-    // 手動平倉確認彈窗控制
-    function promptManualClose(symbol) {
-      pendingSymbol = symbol;
-      const modal = document.getElementById("close-modal");
-      const title = document.getElementById("modal-title");
-      const target = document.getElementById("modal-target");
-      const posStatus = document.getElementById("modal-pos-status");
-      const pnlEl = document.getElementById("modal-pnl");
-
-      const fxRate = (currentStatus && Number(currentStatus.fx_rate_usd_hkd)) || 7.78;
-      const fmtModalHkd = (p) => {
-        if (!p) return "HK$ 0.00";
-        const v = p.unrealized_pnl_hkd !== undefined ? Number(p.unrealized_pnl_hkd) : ((Number(p.unrealized_pnl) || 0) * fxRate);
-        return `${v >= 0 ? '+' : '-'}HK$ ${Math.abs(v).toFixed(2)}`;
-      };
-
-      if (symbol === "ALL") {
-        title.textContent = "🚨 確認全平所有持倉？";
-        target.textContent = "全部持倉 (MES + MNQ)";
-        posStatus.textContent = "兩盤所有現存合約";
-        pnlEl.textContent = document.getElementById("val-unrealized-pnl").textContent;
-      } else if (symbol === "MES") {
-        title.textContent = "🛑 確認手動平倉 MES？";
-        target.textContent = "MES (微型標普期貨)";
-        const v43Pos = currentStatus && currentStatus.v43 ? currentStatus.v43.active_position : null;
-        posStatus.textContent = v43Pos ? `${v43Pos.direction === 'LONG' ? '好倉' : '淡倉'} ${v43Pos.contracts} 張` : "無持倉 (將撤銷所有掛單)";
-        pnlEl.textContent = fmtModalHkd(v43Pos);
-      } else if (symbol === "MNQ") {
-        title.textContent = "🛑 確認手動平倉 MNQ？";
-        target.textContent = "MNQ (微型納指期貨)";
-        const v50Pos = currentStatus && currentStatus.v50 ? currentStatus.v50.active_position : null;
-        posStatus.textContent = v50Pos ? `${v50Pos.direction === 'LONG' ? '好倉' : '淡倉'} ${v50Pos.contracts} 張` : "無持倉 (將撤銷所有掛單)";
-        pnlEl.textContent = fmtModalHkd(v50Pos);
-      }
-
-      modal.classList.remove("hidden");
-    }
-
-    function closeModal() {
-      document.getElementById("close-modal").classList.add("hidden");
-      pendingSymbol = null;
-    }
-
-    async function executeManualClose() {
-      if (!pendingSymbol) return;
-      const btn = document.getElementById("modal-confirm-btn");
-      btn.textContent = "執行平倉中...";
-      btn.disabled = true;
-
-      const pin = localStorage.getItem("autotrade_pin") || "";
-
-      try {
-        const res = await fetch("/api/positions/close", {
-          method: "POST",
-          headers: getAuthHeaders(),
-          body: JSON.stringify({symbol: pendingSymbol, reason: "MOBILE_PWA_MANUAL_CLOSE", pin: pin})
-        });
-
-        if (res.status === 401) {
-          const sym = pendingSymbol;
-          closeModal();
-          openPinModal("執行手動平倉需要安全 PIN 碼授權，請輸入 6 位數 PIN 碼：", () => {
-            promptManualClose(sym);
-          });
-          return;
-        }
-
-        const json = await res.json();
-        closeModal();
-        if (json.status === "ok") {
-          showToast(json.message || `已發送 ${pendingSymbol} 平倉指令`);
-        } else {
-          showToast(json.message || "平倉失敗", true);
-        }
-        fetchStatus();
-      } catch (err) {
-        showToast("平倉指令發送失敗: " + err.message, true);
-      } finally {
-        btn.textContent = "確認執行平倉";
-        btn.disabled = false;
-      }
-    }
-
-    async function toggleStrategy(strat) {
-      const pin = localStorage.getItem("autotrade_pin") || "";
-      try {
-        const action = strat === "v43" ? "flat_v43" : "flat_v50";
-        const res = await fetch("/api/control", {
-          method: "POST",
-          headers: getAuthHeaders(),
-          body: JSON.stringify({action: action, pin: pin})
-        });
-
-        if (res.status === 401) {
-          openPinModal("執行策略控制需要安全 PIN 碼授權：", () => toggleStrategy(strat));
-          return;
-        }
-
-        const json = await res.json();
-        showToast(`已發送 ${strat.toUpperCase()} 控制指令`);
-        fetchStatus();
-      } catch (err) {
-        showToast("操作失敗", true);
-      }
-    }
-
-    async function pushToGDrive() {
-      showToast("正在推播報告至 Google Drive...");
-      try {
-        const res = await fetch("/api/reports/push_gdrive", {
-          method: "POST",
-          headers: getAuthHeaders(),
-          body: JSON.stringify({})
-        });
-        const data = await res.json();
-        if (data.status === "ok") {
-          showToast("✓ 報告已成功推播至 Google Drive！");
-        } else {
-          showToast("推播失敗: " + data.message, true);
-        }
-      } catch (err) {
-        showToast("推播連線錯誤", true);
-      }
-    }
-
-    async function fetchTunnelStatus() {
-      try {
-        const res = await fetch("/api/tunnel_info?t=" + Date.now());
+        const res = await fetch('/api/dashboard?_t=' + Date.now());
         if (!res.ok) return;
         const data = await res.json();
-        const badge = document.getElementById("tunnel-badge");
-        const desc = document.getElementById("tunnel-url-desc");
-        if (data.status === "ONLINE" && data.public_url) {
-          badge.textContent = "公網已連線";
-          badge.className = "px-1.5 py-0.2 rounded text-[10px] bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30";
-          desc.textContent = data.public_url.replace("https://", "");
-        } else {
-          badge.textContent = "未啟動";
-          badge.className = "px-1.5 py-0.2 rounded text-[10px] bg-slate-800 text-slate-400 font-semibold";
-          desc.textContent = "僅限本機 / 區域 Wi-Fi 訪問";
-        }
-      } catch (e) {}
-    }
-
-    async function fetchIncidents() {
-      try {
-        const res = await fetch("/api/incidents?limit=3");
-        if (!res.ok) return;
-        const data = await res.json();
-        const container = document.getElementById("incidents-container");
-        if (!data.incidents || data.incidents.length === 0) {
-          container.innerHTML = `<div class="text-[var(--muted)] text-center py-1">系統運作穩定，無連線異常</div>`;
-          return;
-        }
-        container.innerHTML = data.incidents.map(inc => `
-          <div class="flex items-start space-x-2 p-1.5 rounded bg-black/20 border border-white/5">
-            <span class="text-xs">${inc.severity === 'CRITICAL' ? '🚨' : (inc.severity === 'WARNING' ? '⚠️' : 'ℹ️')}</span>
-            <div class="flex-1 truncate">
-              <div class="flex justify-between items-center text-[10px]">
-                <span class="font-semibold text-slate-300">${inc.incident_type}</span>
-                <span class="text-[var(--muted)]">${inc.timestamp.split(" ")[1] || ''}</span>
-              </div>
-              <div class="text-[10px] text-[var(--muted)] truncate">${inc.message}</div>
-            </div>
-          </div>
-        `).join("");
-      } catch (e) {}
-    }
-
-    function setTradeFilter(filter) {
-      currentTradeFilter = filter;
-      ['all', 'mes', 'mnq'].forEach(f => {
-        const btn = document.getElementById(`filter-btn-${f}`);
-        if (!btn) return;
-        if (f === filter.toLowerCase()) {
-          btn.className = "px-2 py-0.5 rounded font-bold bg-blue-600 text-white transition-all";
-        } else {
-          btn.className = "px-2 py-0.5 rounded font-medium text-[var(--muted)] hover:text-white transition-all";
-        }
-      });
-      renderTrades(cachedTrades);
-    }
-
-    async function fetchTrades() {
-      try {
-        const res = await fetch("/api/trades?limit=50&t=" + Date.now());
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const data = await res.json();
-        if (data.status === "ok" && Array.isArray(data.trades)) {
-          cachedTrades = data.trades;
-          renderTrades(cachedTrades);
-        }
-      } catch (err) {
-        if (currentStatus && (currentStatus.recent_trades || (currentStatus.v43 && currentStatus.v43.recent_trades))) {
-          const fallback = (currentStatus.recent_trades || [])
-            .concat((currentStatus.v43 && currentStatus.v43.recent_trades) || [])
-            .concat((currentStatus.v50 && currentStatus.v50.recent_trades) || []);
-          if (fallback.length > 0) {
-            cachedTrades = fallback;
-            renderTrades(cachedTrades);
-          }
-        }
-      }
-    }
-
-    function pairExecutionTradesMobile(rawTrades) {
-      if (!Array.isArray(rawTrades) || rawTrades.length === 0) return [];
-      const toNum = (v, def = 0) => {
-        const n = Number(v);
-        return Number.isFinite(n) ? n : def;
-      };
-      const pickPrice = (rec) => {
-        for (const k of ["price", "exit_price", "entry_price", "avg_price", "fill_price"]) {
-          const n = Number(rec?.[k]);
-          if (Number.isFinite(n) && n > 0) return Number(n.toFixed(2));
-        }
-        return 0;
-      };
-      const ordered = [...rawTrades].sort((a, b) => {
-        const ta = String(a?.timestamp || "");
-        const tb = String(b?.timestamp || "");
-        if (ta !== tb) return ta.localeCompare(tb);
-        const getPri = (x) => {
-          const ref = String(x?.order_ref || x?.tranche || "").toUpperCase();
-          const realized = toNum(x?.realized_pnl, 0);
-          if (ref.includes("ENTRY") || ref.includes("OPEN")) return 0;
-          if (["SL", "TP", "FLAT", "CLOSE"].some(k => ref.includes(k))) return 2;
-          if (Math.abs(realized) > 1e-6) return 1;
-          return 3;
-        };
-        const pa = getPri(a);
-        const pb = getPri(b);
-        if (pa !== pb) return pa - pb;
-        return String(a?.exec_id || "").localeCompare(String(b?.exec_id || ""));
-      });
-      const openLots = {};
-      const groups = [];
-      for (const ex of ordered) {
-        const rawSym = String(ex?.symbol || "").toUpperCase();
-        const sym = rawSym.includes("MNQ") ? "MNQ" : (rawSym.includes("MES") ? "MES" : (rawSym || "MES"));
-        let side = String(ex?.side || "").toUpperCase();
-        if (side !== "BOT" && side !== "SLD") side = String(ex?.direction || "").toUpperCase() === "LONG" ? "BOT" : "SLD";
-        const dirLabel = side === "BOT" ? "LONG" : "SHORT";
-        const qty = Math.max(1, Math.round(toNum(ex?.contracts ?? ex?.shares ?? 1, 1)));
-        const price = pickPrice(ex);
-        const comm = toNum(ex?.commission, 0);
-        const realized = toNum(ex?.realized_pnl, 0);
-        const ts = String(ex?.timestamp || "");
-        const orderRef = String(ex?.order_ref || ex?.tranche || "");
-        const mult = sym === "MNQ" ? 2.0 : 5.0;
-        if (!openLots[sym]) openLots[sym] = [];
-        const queue = openLots[sym];
-        let remaining = qty;
-        while (remaining > 1e-6 && queue.length > 0 && queue[0].direction !== dirLabel) {
-          const lot = queue[0];
-          const matched = Math.min(remaining, lot.remaining_qty);
-          const pts = lot.direction === "LONG" ? (price - lot.open_price) : (lot.open_price - price);
-          const gross = pts * mult * matched;
-          const openCommPortion = lot.open_comm * (matched / lot.open_qty);
-          const closeCommPortion = comm * (matched / qty);
-          const subPnl = Math.abs(realized) > 1e-6
-            ? Number((realized * (matched / qty)).toFixed(2))
-            : Number((gross - openCommPortion - closeCommPortion).toFixed(2));
-          const grp = lot.group;
-          grp.close_orders.push({
-            timestamp: ts,
-            action_label: side === "BOT" ? "買入平倉" : "沽出平倉",
-            contracts: Math.abs(matched - Math.round(matched)) < 1e-6 ? Math.round(matched) : matched,
-            close_price: price,
-            pnl: subPnl,
-            order_ref: orderRef,
-          });
-          grp.closed_contracts = Number((grp.closed_contracts + matched).toFixed(4));
-          grp.total_pnl = Number((grp.total_pnl + subPnl).toFixed(2));
-          grp.latest_timestamp = ts || grp.latest_timestamp;
-          lot.remaining_qty -= matched;
-          remaining -= matched;
-          if (lot.remaining_qty <= 1e-6) queue.shift();
-          grp.status = grp.closed_contracts + 1e-6 >= grp.contracts ? "CLOSED" : "PARTIAL";
-        }
-        if (remaining > 1e-6) {
-          const remQty = Math.abs(remaining - Math.round(remaining)) < 1e-6 ? Math.round(remaining) : remaining;
-          if (remaining === qty && Math.abs(realized) > 1e-6) {
-            const pnlVal = Number(realized.toFixed(2));
-            groups.push({
-              symbol: sym, direction: side === "BOT" ? "SHORT" : "LONG", status: "ORPHAN_CLOSE",
-              open_timestamp: ts, open_price: null, contracts: remQty, closed_contracts: remQty,
-              total_pnl: pnlVal, order_ref: orderRef, latest_timestamp: ts,
-              close_orders: [{ timestamp: ts, action_label: side === "BOT" ? "買入平倉" : "沽出平倉", contracts: remQty, close_price: price, pnl: pnlVal, order_ref: orderRef }],
-            });
-          } else {
-            const grp = {
-              symbol: sym, direction: dirLabel, status: "OPEN",
-              open_timestamp: ts, open_price: price, contracts: remQty, closed_contracts: 0,
-              total_pnl: 0, order_ref: orderRef, latest_timestamp: ts, close_orders: [],
-            };
-            groups.push(grp);
-            queue.push({ group: grp, direction: dirLabel, open_price: price, open_qty: remaining, remaining_qty: remaining, open_comm: comm * (remaining / qty) });
-          }
-        }
-      }
-      return groups.sort((a, b) => {
-        const ta = String(a.latest_timestamp || a.open_timestamp || "");
-        const tb = String(b.latest_timestamp || b.open_timestamp || "");
-        if (ta !== tb) return tb.localeCompare(ta);
-        return (b.status === "OPEN" ? 1 : 0) - (a.status === "OPEN" ? 1 : 0);
-      }).slice(0, 10);
-    }
-
-    function renderTrades(trades) {
-      const container = document.getElementById("trades-container");
-      const badge = document.getElementById("trades-count-badge");
-      if (!container) return;
-
-      const allGroups = (currentStatus && Array.isArray(currentStatus.paired_trades) && currentStatus.paired_trades.length > 0)
-        ? currentStatus.paired_trades.slice(0, 10)
-        : pairExecutionTradesMobile(trades || []).slice(0, 10);
-
-      let filtered = allGroups;
-      if (currentTradeFilter === "MES") {
-        filtered = filtered.filter(g => (g.symbol || "").includes("MES") || (g.order_ref || "").toUpperCase().includes("V43"));
-      } else if (currentTradeFilter === "MNQ") {
-        filtered = filtered.filter(g => (g.symbol || "").includes("MNQ") || (g.order_ref || "").toUpperCase().includes("V50"));
-      }
-
-      if (badge) badge.textContent = `${filtered.length} 組`;
-
-      if (filtered.length === 0) {
-        container.innerHTML = `
-          <div class="text-[var(--muted)] text-center py-5 text-xs bg-black/20 rounded-lg border border-white/5 space-y-1">
-            <div class="text-base">☕</div>
-            <div class="font-bold text-slate-300">${currentTradeFilter === 'ALL' ? '目前尚無成交紀錄' : currentTradeFilter + ' 目前尚無成交紀錄'}</div>
-            <div class="text-[10px] text-[var(--muted)]">V13 歷史成交流水（截至 2026-12-04）</div>
-          </div>
-        `;
-        return;
-      }
-
-      container.innerHTML = filtered.map(g => {
-        const sym = String(g.symbol || "MES").toUpperCase();
-        const isMes = sym.includes("MES");
-        const stratName = isMes ? "V13.0 MES" : "V13.0 MNQ";
-        const stratBadge = isMes
-          ? "bg-blue-500/15 text-blue-400 border border-blue-500/30"
-          : "bg-indigo-500/15 text-indigo-400 border border-indigo-500/30";
-
-        const isLong = g.direction === "LONG";
-        const dirText = isLong ? "好倉 LONG" : "淡倉 SHORT";
-        const dirBadge = isLong
-          ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-          : "bg-rose-500/20 text-rose-400 border border-rose-500/30";
-
-        const closeOrders = Array.isArray(g.close_orders) ? g.close_orders : [];
-        const hasClose = closeOrders.length > 0;
-        const openTime = (g.open_timestamp || "").length > 10 ? g.open_timestamp.slice(5) : (g.open_timestamp || "--:--");
-        const openPriceStr = g.open_price && Number(g.open_price) > 0 ? Number(g.open_price).toFixed(2) : "-";
-
-        let grpPnlHtml = `<span class="text-[10px] text-amber-400 font-semibold">持倉中</span>`;
-        if (hasClose) {
-          const pnl = Number(g.total_pnl) || 0;
-          const colorCls = pnl > 0 ? "text-emerald-400" : (pnl < 0 ? "text-rose-400" : "text-slate-300");
-          const sign = pnl > 0 ? "+" : (pnl < 0 ? "-" : "");
-          grpPnlHtml = `<span class="font-bold font-mono ${colorCls}">${sign}$${Math.abs(pnl).toFixed(2)}</span>`;
-        }
-
-        const subHtml = closeOrders.map((co, cIdx) => {
-          const ct = (co.timestamp || "").length > 10 ? co.timestamp.slice(5) : (co.timestamp || "--:--");
-          const cp = Number(co.pnl) || 0;
-          const cpColor = cp > 0 ? "text-emerald-400" : (cp < 0 ? "text-rose-400" : "text-slate-300");
-          const cpSign = cp > 0 ? "+" : (cp < 0 ? "-" : "");
-          const tag = closeOrders.length > 1 ? `次級平倉 #${cIdx + 1}` : "次級平倉單";
-          return `
-            <div class="ml-3 pl-2.5 py-1.5 border-l-2 border-blue-500/40 bg-black/20 rounded-r-lg flex items-center justify-between text-[11px]">
-              <div class="space-y-0.5">
-                <div class="text-slate-300 font-semibold">↳ ${tag} · ${co.contracts || 1} 張 @ 平倉價 <span class="font-mono text-white">${Number(co.close_price || 0).toFixed(2)}</span></div>
-                <div class="text-[10px] text-[var(--muted)] font-mono">${ct} · ${co.action_label || '平倉'}</div>
-              </div>
-              <div class="font-mono font-bold ${cpColor}">${cpSign}$${Math.abs(cp).toFixed(2)}</div>
-            </div>
-          `;
-        }).join("");
-
-        return `
-          <div class="bg-black/25 border border-white/5 rounded-xl p-2.5 space-y-1.5">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-1.5">
-                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${stratBadge}">🔥 ${stratName}</span>
-                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${dirBadge}">${dirText}</span>
-              </div>
-              <span class="text-[10px] text-[var(--muted)] font-mono">${openTime}</span>
-            </div>
-            <div class="flex items-center justify-between text-xs pt-0.5">
-              <div>
-                <span class="font-bold text-slate-200">${g.contracts || 1} 張</span>
-                <span class="text-[var(--muted)] mx-1">· 開倉價</span>
-                <span class="font-mono font-bold text-white">${openPriceStr}</span>
-              </div>
-              <div class="text-right">${grpPnlHtml}</div>
-            </div>
-            ${subHtml}
-          </div>
-        `;
-      }).join("");
-    }
-
-    // 初始化與定期輪詢
-    updatePinUI();
-    fetchStatus();
-    fetchTrades();
-    fetchTunnelStatus();
-    fetchIncidents();
-
-    // V14.0_O 實盤＋影子六策略排行榜 (讀取 v14 hub 每 1H 收盤寫出的 shadow_leaderboard.json)
-    async function pollV14Leaderboard() {
-      const body = document.getElementById('m-v14-leaderboard-body');
-      const summary = document.getElementById('m-v14-live-summary');
-      const updated = document.getElementById('m-v14-updated');
-      try {
-        const res = await fetch('shadow_leaderboard.json?t=' + Date.now(), { cache: 'no-store' });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const rows = await res.json();
-        if (!body || !Array.isArray(rows) || rows.length === 0) return;
-        const fmt = (n) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        body.innerHTML = rows.map(function (r) {
-          const live = r.mode === 'LIVE';
-          const pnlCls = (r.daily_pnl || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400';
-          const retCls = (r.total_ret_pct || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400';
-          return '<tr class="border-t border-[var(--border)]">'
-            + '<td class="py-1.5 pr-1 font-bold">' + (live ? '🔥 ' : '') + r.strategy + '</td>'
-            + '<td class="py-1.5 pr-1 font-mono">$' + fmt(r.equity) + '</td>'
-            + '<td class="py-1.5 pr-1 font-mono ' + retCls + '">' + ((r.total_ret_pct || 0) >= 0 ? '+' : '') + r.total_ret_pct + '%</td>'
-            + '<td class="py-1.5 pr-1 font-mono ' + pnlCls + '">' + ((r.daily_pnl || 0) >= 0 ? '+' : '') + '$' + fmt(r.daily_pnl) + '</td>'
-            + '<td class="py-1.5 pr-1 font-mono">' + r.wr_pct + '%</td>'
-            + '<td class="py-1.5 font-bold">' + r.open_pos + '</td></tr>';
-        }).join('');
-        body.dataset.loaded = '1';
-        const live = rows.find(function (r) { return r.mode === 'LIVE'; });
-        if (live && summary) {
-          const pnlCls = (live.daily_pnl || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400';
-          summary.innerHTML = '<div class="bg-black/20 rounded-lg p-2"><div class="text-[10px] text-[var(--muted)]">實盤淨值</div><div class="font-bold font-mono">$' + fmt(live.equity) + '</div></div>'
-            + '<div class="bg-black/20 rounded-lg p-2"><div class="text-[10px] text-[var(--muted)]">當日損益</div><div class="font-bold font-mono ' + pnlCls + '">' + ((live.daily_pnl || 0) >= 0 ? '+' : '') + '$' + fmt(live.daily_pnl) + '</div></div>'
-            + '<div class="bg-black/20 rounded-lg p-2"><div class="text-[10px] text-[var(--muted)]">持倉</div><div class="font-bold">' + live.open_pos + '</div></div>';
-        }
-        if (updated) updated.textContent = new Date().toLocaleTimeString('zh-HK', { hour12: false });
+        renderMobile(data);
       } catch (e) {
-        if (body && !body.dataset.loaded) body.innerHTML = '<tr><td colspan="6" class="py-2 text-[var(--muted)]">未能讀取 V14 數據（hub 未寫出排行榜或未到 1H 收盤）。</td></tr>';
+        console.error(e);
       }
     }
-    setInterval(pollV14Leaderboard, 5000);
-    pollV14Leaderboard();
-    // ---- V14 決策區 + 最新 10 對成交 (v14_telemetry.json / v14_trades.json) ----
-    let V14_TRADES_CACHE = [];
-    let V14_TRADES_FILTER = 'all';
-    function v14SideState(longConds, shortConds) {
-      if (Array.isArray(longConds) && longConds.every(function (c) { return !!c[1]; })) return '多頭就緒';
-      if (Array.isArray(shortConds) && shortConds.every(function (c) { return !!c[1]; })) return '空頭就緒';
-      const all = (longConds || []).concat(shortConds || []);
-      const miss = all.find(function (c) { return !c[1]; });
-      return miss ? ('未達：' + miss[0]) : '--';
-    }
-    async function pollV14Telemetry() {
-      try {
-        const res = await fetch('v14_telemetry.json?t=' + Date.now(), { cache: 'no-store' });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const t = await res.json();
-        const sigEl = document.getElementById('m-v14-dec-signal');
-        if (sigEl && t.diag) {
-          const sig = t.diag.signal;
-          sigEl.textContent = (sig ? '🔥 ' + sig.sub + ' ' + (sig.side === 1 ? '多頭' : '空頭') + ' • ' : '') + t.diag.reason;
+
+    function renderMobile(data) {
+      if (!data) return;
+
+      // Account
+      if (data.health && data.account) {
+        if (data.account.net_liq_usd) {
+          document.getElementById('m-net-liq').innerText = '$' + data.account.net_liq_usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         }
-        const fEl = document.getElementById('m-v14-dec-features');
-        if (fEl && t.f5) {
-          const f = t.f5;
-          const boxAtr = (f.atr && f.atr > 0) ? (f.box16 / f.atr).toFixed(1) + '×' : '--';
-          const cells = [['ATR', f.atr], ['ADX', f.adx], ['RSI(2)', f.rsi2_prev], ['箱體', boxAtr]];
-          fEl.innerHTML = cells.map(function (c) {
-            return '<div><div class="text-[9px] text-[var(--muted)]">' + c[0] + '</div><div class="text-[11px] font-bold text-white">' + c[1] + '</div></div>';
-          }).join('');
-        }
-        if (t.diag) {
-          const s1El = document.getElementById('m-v14-dec-s1');
-          if (s1El) {
-            const sig = t.diag.signal;
-            s1El.textContent = (sig && sig.sub === 'S1_BOX_REV') ? '🔥 訊號' : v14SideState(t.diag.s1_long, t.diag.s1_short);
-          }
-          const s3El = document.getElementById('m-v14-dec-s3');
-          if (s3El) {
-            const sig = t.diag.signal;
-            s3El.textContent = (sig && sig.sub === 'S3_EXT_FADE') ? '🔥 訊號' : v14SideState(t.diag.s3_long, t.diag.s3_short);
-          }
-        }
-        const gEl = document.getElementById('m-v14-dec-gates');
-        if (gEl && t.gates) {
-          const g = t.gates;
-          gEl.textContent = (g.deadzone ? '🔴 死區時段' : '🟢 活躍時段') + ' • ' + (g.breaker_halted ? '🔴 已熔斷' : '熔斷未觸發') + ' • DD ' + g.dd_pct + '% • 風險 ' + g.throttle + '×';
-        }
-        const pEl = document.getElementById('m-v14-dec-pos');
-        if (pEl && t.live) {
-          const p = t.live.pos;
-          if (!p) {
-            pEl.textContent = '⚪ 目前無實盤持倉，等待 5M 訊號。';
-          } else {
-            pEl.textContent = '🔥 持倉中：' + p.sub + ' ' + (p.side === 1 ? '多頭' : '空頭') + ' • 入場 ' + p.entry + ' • 止蝕 ' + p.sl + ' • 6h 倒數剩 ' + p.time_stop_in_min + ' 分鐘 • 未實現 ' + ((p.unreal_usd || 0) >= 0 ? '+' : '') + '$' + Number(p.unreal_usd || 0).toLocaleString('en-US', { minimumFractionDigits: 2 });
-          }
-        }
-        const upd = document.getElementById('m-v14-dec-updated');
-        if (upd) upd.textContent = new Date().toLocaleTimeString('zh-HK', { hour12: false });
-      } catch (e) { /* keep last rendered state */ }
-    }
-    function v14RenderTrades() {
-      const body = document.getElementById('m-v14-trades-body');
-      const countEl = document.getElementById('m-v14-trades-count');
-      if (!body) return;
-      let rows = V14_TRADES_CACHE || [];
-      if (V14_TRADES_FILTER !== 'all') rows = rows.filter(function (r) { return r.mode === V14_TRADES_FILTER; });
-      if (rows.length === 0) {
-        body.innerHTML = '<tr><td colspan="5" class="py-2 text-[var(--muted)]">暫無 V14 成交（實盤＋影子均未開倉）。</td></tr>';
-      } else {
-        body.innerHTML = rows.map(function (r) {
-          const pnlCls = (r.pnl_usd || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400';
-          return '<tr class="border-t border-[var(--border)]">'
-            + '<td class="py-1.5 pr-1 font-bold">' + (r.mode === 'LIVE' ? '🔥 ' : '') + r.strategy + '</td>'
-            + '<td class="py-1.5 pr-1">' + (r.side === 1 ? '多頭' : '空頭') + '</td>'
-            + '<td class="py-1.5 pr-1 font-mono ' + pnlCls + '">' + ((r.pnl_usd || 0) >= 0 ? '+' : '') + '$' + Number(r.pnl_usd || 0).toLocaleString('en-US', { minimumFractionDigits: 2 }) + '</td>'
-            + '<td class="py-1.5 pr-1">' + r.reason + '</td>'
-            + '<td class="py-1.5 font-bold">' + (r.status === 'OPEN' ? '持倉中' : '已平倉') + '</td></tr>';
-        }).join('');
       }
-      if (countEl) countEl.textContent = rows.length + ' 組';
-    }
-    function setV14TradesFilter(mode, btn) {
-      V14_TRADES_FILTER = mode;
-      const wrap = document.getElementById('m-v14-trades-filters');
-      if (wrap) {
-        const btns = wrap.querySelectorAll('button');
-        btns.forEach(function (b) { b.className = 'px-2 py-0.5 rounded text-[var(--muted)]'; });
-        if (btn) btn.className = 'px-2 py-0.5 rounded font-bold text-white bg-blue-500/20';
+
+      // Shadow
+      const shadowContainer = document.getElementById('m-shadow-container');
+      if (shadowContainer && data.shadow) {
+        shadowContainer.innerHTML = data.shadow.slice(0, 3).map(s => `
+          <div class="flex items-center justify-between p-2 rounded bg-[#0B1120] text-xs font-mono">
+            <span class="text-slate-300 font-sans">${s.strategy}</span>
+            <div class="flex items-center gap-2">
+              <span class="text-white">$${s.equity ? s.equity.toLocaleString() : '-'}</span>
+              <span class="${s.today_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'} font-bold">
+                ${s.today_pnl >= 0 ? '+' : ''}$${s.today_pnl}
+              </span>
+            </div>
+          </div>
+        `).join('');
       }
-      v14RenderTrades();
+
+      // Trades
+      const tradesContainer = document.getElementById('m-trades-container');
+      if (tradesContainer && data.trades) {
+        tradesContainer.innerHTML = data.trades.slice(0, 4).map(t => `
+          <div class="flex items-center justify-between p-2 rounded bg-[#0B1120] text-xs font-mono">
+            <div>
+              <div class="text-slate-200 font-sans">${t.engine_rule} (${t.direction})</div>
+              <div class="text-[10px] text-slate-500">${t.entry_time_et}</div>
+            </div>
+            <div class="text-right">
+              <div class="${t.pnl_usd.includes('+') ? 'text-emerald-400' : 'text-rose-400'} font-bold">${t.pnl_usd}</div>
+              <div class="text-[10px] text-slate-400">${t.exit_reason} (${t.r_multiple}R)</div>
+            </div>
+          </div>
+        `).join('');
+      }
     }
-    async function pollV14Trades() {
-      try {
-        const res = await fetch('v14_trades.json?t=' + Date.now(), { cache: 'no-store' });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const rows = await res.json();
-        if (Array.isArray(rows)) { V14_TRADES_CACHE = rows; v14RenderTrades(); }
-      } catch (e) { /* keep last rendered state */ }
-    }
-    setInterval(pollV14Telemetry, 10000);
-    setInterval(pollV14Trades, 10000);
-    pollV14Telemetry();
-    pollV14Trades();
-    setInterval(fetchStatus, 30000);
-    setInterval(fetchTrades, 30000);
-    setInterval(fetchTunnelStatus, 8000);
-    setInterval(fetchIncidents, 30000);
+
+    setInterval(fetchMobileData, 5000);
+    window.addEventListener('DOMContentLoaded', fetchMobileData);
   </script>
 </body>
 </html>

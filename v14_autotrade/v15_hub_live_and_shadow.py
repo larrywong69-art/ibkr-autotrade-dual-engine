@@ -230,9 +230,25 @@ def diagnose_v15(f: dict[str, Any], sc: dict[str, Any]) -> dict[str, Any]:
         miss = next((lbl for lbl, ok in cands if not ok), None)
         reason = ("未達條件：" + miss) if miss else "條件齊備，等待 5M 收盤確認"
 
+    subsystems = {
+        "S3": {
+            "id": "S3",
+            "name": "S3 · 5M 乖離回歸",
+            "icon": "📉",
+            "active": True,
+            "badge": bool(sig and sig[0] == "S3_EXT_FADE"),
+            "badge_text": ("S3 觸發" if sig and sig[0] == "S3_EXT_FADE" else "等待條件"),
+            "long_title": "多頭 (超跌回歸)",
+            "short_title": "空頭 (超漲回歸)",
+            "long": s3_long,
+            "short": s3_short,
+        }
+    }
+
     return {
         "signal": ({"sub": sig[0], "side": sig[1], "r": sig[2]} if sig else None),
         "reason": reason,
+        "subsystems": subsystems,
         "s1_long": s1_long, "s1_short": s1_short,
         "s3_long": s3_long, "s3_short": s3_short,
         "short_ok": short_ok,
@@ -312,9 +328,38 @@ def diagnose_v14(f: dict[str, Any], min_sl_pts: float = 3.0) -> dict[str, Any]:
         cands = (s1_long + s1_short) if adx <= 22.0 else (s3_long + s3_short)
         miss = next((lbl for lbl, ok in cands if not ok), None)
         reason = ("\u672a\u9054\u689d\u4ef6\uff1a" + miss) if miss else "\u689d\u4ef6\u9f4a\u5099\uff0c\u7b49\u5f85 5M \u6536\u76e4\u78ba\u8a8d"
+
+    subsystems = {
+        "S1": {
+            "id": "S1",
+            "name": "S1 · 5M 箱體反轉",
+            "icon": "📦",
+            "active": True,
+            "badge": bool(sig and sig[0] == "S1_BOX_REV"),
+            "badge_text": ("S1 觸發" if sig and sig[0] == "S1_BOX_REV" else ("S1 監測中" if adx <= 22.0 else "ADX>22 停用")),
+            "long_title": "多頭 (箱底反彈)",
+            "short_title": "空頭 (箱頂回落)",
+            "long": s1_long,
+            "short": s1_short,
+        },
+        "S3": {
+            "id": "S3",
+            "name": "S3 · 5M 乖離回歸",
+            "icon": "📉",
+            "active": True,
+            "badge": bool(sig and sig[0] == "S3_EXT_FADE"),
+            "badge_text": ("S3 觸發" if sig and sig[0] == "S3_EXT_FADE" else ("S3 監測中" if adx > 22.0 else "ADX≤22 停用")),
+            "long_title": "多頭 (超跌回歸)",
+            "short_title": "空頭 (超漲回歸)",
+            "long": s3_long,
+            "short": s3_short,
+        }
+    }
+
     return {
         "signal": ({"sub": sig[0], "side": sig[1], "r": sig[2]} if sig else None),
         "reason": reason,
+        "subsystems": subsystems,
         "s1_long": s1_long, "s1_short": s1_short,
         "s3_long": s3_long, "s3_short": s3_short,
         "short_ok": short_ok,
@@ -1317,7 +1362,26 @@ class V15LiveShadowHub:
             diag = None
             is_deadzone = None
 
+        strat_id = "v15.25" if "15.25" in str(lc.get("name", "")) else ("v15.2" if "15.2" in str(lc.get("name", "")) else "v15")
+        strat_name = lc.get("name") or ("V15.25-OFFICIAL-MES-ES" if self.live_type == "V15_5M" else "V14.0_O")
         tele = {
+            "strategy": {
+                "id": strat_id,
+                "name": strat_name,
+                "version": lc.get("version", "15.25.0" if self.live_type == "V15_5M" else "14.0.0"),
+                "type": self.live_type,
+                "timeframe": "5M",
+                "description": lc.get("description", ("V15.25 官方鎖定版 · 專注 S3 乖離回歸 (ET 22–08) · 1-Tick 限價" if self.live_type == "V15_5M" else "V14.0_O 官方版 · S1 箱體反轉 + S3 乖離回歸")),
+                "entry_order_type": lc.get("entry_order_type", "LIMIT_1TICK" if self.live_type == "V15_5M" else "MKT"),
+                "risk_pct": lc.get("risk_pct", 0.025),
+                "active_subsystems": ["S3"] if self.live_type == "V15_5M" else ["S1", "S3"],
+                "active_hours": lc.get("active_hours_et", [22, 23, 0, 1, 2, 3, 4, 5, 6, 7, 8]) if self.live_type == "V15_5M" else None,
+                "deadzone_hours": [16, 17, 18, 19, 20] if self.live_type != "V15_5M" else [h for h in range(24) if h not in set(lc.get("active_hours_et", [22, 23, 0, 1, 2, 3, 4, 5, 6, 7, 8]))],
+                "be_trigger_r": lc.get("be_trigger_r", 0.7 if self.live_type == "V15_5M" else 1.0),
+                "be_offset_pts": lc.get("be_offset_pts", 0.25 if self.live_type == "V15_5M" else 0.0),
+                "tp_multipliers": lc.get("tp_multipliers", [1.2, 2.2, 3.2] if self.live_type == "V15_5M" else [1.0, 2.0, 3.0]),
+                "time_stop_hours": lc.get("time_stop_hours", 6.0),
+            },
             "updated_at_et": ts.isoformat(),
             "price": round(price, 2),
             "bar_5m": f5["ts"].isoformat() if f5 else None,
@@ -1340,6 +1404,7 @@ class V15LiveShadowHub:
         lb_base = Path(self.cfg["shadow_hub"]["leaderboard_json"])
         atomic_write_json(lb_base.with_name("v14_telemetry.json"), tele)
         atomic_write_json(lb_base.with_name("v15_telemetry.json"), tele)
+        atomic_write_json(lb_base.with_name("telemetry.json"), tele)
         # Keep the dashboard connection file fresh on the same 5M cadence.
         self._save_connection_status()
 
@@ -1359,11 +1424,12 @@ class V15LiveShadowHub:
                             "pnl_usd": round(float(r["pnl_usd"]), 2), "reason": r["reason"],
                             "status": "CLOSED",
                         })
+        strat_name = self.live_cfg.get("name") or ("V15.25-OFFICIAL-MES-ES" if self.live_type == "V15_5M" else "V14.0_O")
         p = self.state.get("pos")
         if p:
             q = p["rem_es"] * 10 + p["rem_mes"]
             rows.append({
-                "strategy": "V14.0_O", "mode": "LIVE", "sub": p["sub"], "side": p["side"],
+                "strategy": strat_name, "mode": "LIVE", "sub": p["sub"], "side": p["side"],
                 "open_time": p["et"], "close_time": None,
                 "qty_mes_eq": q, "entry_px": p["entry"], "exit_px": None,
                 "pnl_usd": round(p.get("realized_pnl", 0.0) + (price - p["entry"]) * p["side"] * q * 5.0, 2),
@@ -1380,8 +1446,11 @@ class V15LiveShadowHub:
                     "reason": "OPEN", "status": "OPEN",
                 })
         rows.sort(key=lambda r: r["close_time"] or r["open_time"], reverse=True)
-        out = Path(str(Path(self.cfg["shadow_hub"]["leaderboard_json"]).with_name("v14_trades.json")))
-        atomic_write_json(out, rows[:10])
+        trades_top10 = rows[:10]
+        out_base = Path(str(Path(self.cfg["shadow_hub"]["leaderboard_json"])))
+        atomic_write_json(out_base.with_name("v14_trades.json"), trades_top10)
+        atomic_write_json(out_base.with_name("v15_trades.json"), trades_top10)
+        atomic_write_json(out_base.with_name("trades_recent.json"), trades_top10)
 
     def _live_snapshot(self) -> dict[str, Any]:
         eq = self._get_equity() if self.ib.isConnected() else (self.state["peak_equity"] or 30000.0)

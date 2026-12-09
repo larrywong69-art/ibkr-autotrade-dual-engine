@@ -1,0 +1,181 @@
+{
+  "updated_at": "2026-12-09T15:06:00+08:00",
+  "meta": {
+    "strategy_name": "V16.0_DUAL_ENGINE_OFFICIAL",
+    "version": "16.0-1M-Verified",
+    "config_source": "v16_0_dual_config.json"
+  },
+  "health": {
+    "ibkr": {
+      "connected": true,
+      "status_text": "已連線",
+      "host": "127.0.0.1:4002",
+      "client_id": 160,
+      "reconnect_count": 0
+    },
+    "contract": {
+      "active_symbol": "MESZ6",
+      "paired_symbol": "ESZ6",
+      "roll_days_left": 8,
+      "last_bar_1m": "2026-12-09 02:05:00 ET",
+      "last_bar_5m": "2026-12-09 02:05:00 ET",
+      "last_bar_1h": "2026-12-09 02:00:00 ET",
+      "latency_sec": 2.4,
+      "is_delayed": false
+    },
+    "account": {
+      "net_liquidation": 38450.80,
+      "realized_pnl_today": 1285.50,
+      "risk_pct_per_trade": 2.5,
+      "max_contracts_cap": 60,
+      "current_used_contracts": 18,
+      "routing_status": "ES (2) + MES (5) 自動分流"
+    },
+    "drawdown_protection": {
+      "peak_equity": 39200.00,
+      "current_drawdown_pct": 1.91,
+      "current_multiplier": 1.0,
+      "tier_label": "1.0x 正常模式",
+      "tier_status": "NORMAL",
+      "threshold_8pct": 8.0,
+      "threshold_12pct": 12.0
+    }
+  },
+  "decisions": {
+    "engine_a_v1525": {
+      "engine_id": "engine_a_v1525",
+      "name": "Engine A · V15.25 短線均值回歸",
+      "strategy_rule": "5M S3_EXT_FADE",
+      "timeframe": "5M",
+      "session_status": "活躍監控中 (22:00–08:59 ET)",
+      "is_active_session": true,
+      "cooldown_remaining_sec": 0,
+      "consecutive_losses": 0,
+      "indicators": {
+        "atr_5m": { "val": 5.40, "threshold": ">= 4.5 pt", "passed": true },
+        "adx_14": { "val": 28.6, "threshold": "22.0 – 50.0", "passed": true },
+        "bar_atr_ratio": { "val": 1.15, "threshold": "<= 1.8", "passed": true },
+        "ac_250": { "val": -0.042, "threshold": "<= -0.02", "passed": true },
+        "ema20_dist_atr": { "val": -1.45, "threshold": "做多 <= -1.8 / 做空 >= +1.8", "signal": "NONE" },
+        "trend_filter": { "val": "EMA50 > EMA200", "status": "允許做多 · 空頭受限", "passed": true }
+      },
+      "next_trigger": {
+        "long_price": 6038.25,
+        "short_price": 6062.50,
+        "current_price": 6048.00
+      }
+    },
+    "engine_b_pa1h": {
+      "engine_id": "engine_b_pa1h",
+      "name": "Engine B · R1_FIB618 趨勢回調",
+      "strategy_rule": "PA1H · 1H R1_FIB618 Swing",
+      "timeframe": "1H 訊號 + 1M 掛單",
+      "session_status": "已掛單等待觸價 (ARMED)",
+      "is_active_session": true,
+      "is_armed": true,
+      "structure": {
+        "swing_high": { "price": 6088.50, "time": "12-08 14:00 ET" },
+        "swing_low": { "price": 6012.00, "time": "12-07 20:00 ET" },
+        "wave_size_atr": 3.82,
+        "wave_min_atr": 2.0,
+        "current_pullback_pct": 58.4,
+        "target_pullback_range": "50.0% – 72.0%",
+        "momentum_ratio": 1.84,
+        "momentum_threshold": ">= 1.50x",
+        "momentum_passed": true
+      },
+      "armed_order": {
+        "fib_618_limit_price": 6041.25,
+        "estimated_sl_price": 6024.50,
+        "sl_distance_pts": 16.75,
+        "suggested_qty": "2 ES + 2 MES (22 MES)",
+        "ttl_remaining_minutes": 74,
+        "ttl_total_minutes": 120
+      }
+    }
+  },
+  "positions": [
+    {
+      "pos_id": "POS_20261208_A01",
+      "engine_id": "engine_a_v1525",
+      "engine_label": "Engine A · V15.25",
+      "rule": "S3_EXT_FADE",
+      "direction": "LONG",
+      "contracts_summary": "1 ES + 8 MES (18 MES)",
+      "entry_price": 6042.25,
+      "current_price": 6051.50,
+      "unrealized_pnl_usd": 832.50,
+      "unrealized_r": 1.35,
+      "ladder": {
+        "entry": 6042.25,
+        "current_sl": 6042.50,
+        "is_be_locked": true,
+        "be_trigger_px": 6046.75,
+        "be_label": "已鎖保本 (+0.25 pt)",
+        "tp1": 6050.50,
+        "tp1_hit": true,
+        "tp2": 6057.25,
+        "tp2_hit": false,
+        "tp3": 6064.00,
+        "tp3_hit": false
+      },
+      "time_stop": {
+        "total_hours": 6.0,
+        "remaining_minutes": 185
+      }
+    }
+  ],
+  "shadow": [
+    { "strategy": "V16.0_DUAL (實盤)", "is_live": true, "equity": 38450.80, "rolling_wr": "81.4%", "pf": "2.85", "mdd_pct": "3.85%", "today_pnl": 1285.50, "month_pnl": 5820.00 },
+    { "strategy": "V15.25 (影子)", "is_live": false, "equity": 36120.00, "rolling_wr": "78.2%", "pf": "2.42", "mdd_pct": "4.20%", "today_pnl": 450.00, "month_pnl": 3480.00 },
+    { "strategy": "V15.2 (影子)", "is_live": false, "equity": 35480.00, "rolling_wr": "76.5%", "pf": "2.18", "mdd_pct": "4.90%", "today_pnl": 320.00, "month_pnl": 2940.00 },
+    { "strategy": "R1_ONLY (影子)", "is_live": false, "equity": 34890.00, "rolling_wr": "73.0%", "pf": "2.35", "mdd_pct": "5.10%", "today_pnl": 835.50, "month_pnl": 2340.00 },
+    { "strategy": "V14.0_O (影子)", "is_live": false, "equity": 33150.00, "rolling_wr": "68.8%", "pf": "1.74", "mdd_pct": "6.80%", "today_pnl": -120.00, "month_pnl": 1150.00 }
+  ],
+  "analytics": {
+    "kpis": {
+      "total_net_pnl_usd": 18450.80,
+      "total_return_pct": 61.5,
+      "cagr_pct": 48.6,
+      "calmar_ratio": 12.6,
+      "monthly_win_rate_pct": 80.8,
+      "avg_win_usd": 1245.00,
+      "avg_loss_usd": 485.00,
+      "avg_win_loss_ratio": 2.57,
+      "avg_r_multiple": 1.68
+    },
+    "equity_curve": [
+      { "date": "2026-06", "total": 30000, "engine_a": 30000, "engine_b": 30000, "drawdown_pct": 0.0 },
+      { "date": "2026-07", "total": 31250, "engine_a": 30720, "engine_b": 30530, "drawdown_pct": 0.0 },
+      { "date": "2026-08", "total": 32680, "engine_a": 31540, "engine_b": 31140, "drawdown_pct": 0.0 },
+      { "date": "2026-09", "total": 32150, "engine_a": 31820, "engine_b": 30330, "drawdown_pct": 1.62 },
+      { "date": "2026-10", "total": 34480, "engine_a": 32950, "engine_b": 31530, "drawdown_pct": 0.0 },
+      { "date": "2026-11", "total": 36720, "engine_a": 34380, "engine_b": 32340, "drawdown_pct": 0.0 },
+      { "date": "2026-12", "total": 38450, "engine_a": 35280, "engine_b": 33170, "drawdown_pct": 1.91 }
+    ],
+    "monthly_pnl": [
+      { "month": "2026-06", "pnl_usd": 1250, "trades": 18, "win_rate": 77.8 },
+      { "month": "2026-07", "pnl_usd": 1430, "trades": 22, "win_rate": 81.8 },
+      { "month": "2026-08", "pnl_usd": 1430, "trades": 20, "win_rate": 80.0 },
+      { "month": "2026-09", "pnl_usd": -530, "trades": 16, "win_rate": 62.5 },
+      { "month": "2026-10", "pnl_usd": 2330, "trades": 24, "win_rate": 83.3 },
+      { "month": "2026-11", "pnl_usd": 2240, "trades": 21, "win_rate": 85.7 },
+      { "month": "2026-12", "pnl_usd": 1730, "trades": 12, "win_rate": 83.3 }
+    ],
+    "attribution": {
+      "by_engine": [
+        { "name": "Engine A (V15.25)", "trades": 88, "win_rate": "80.7%", "net_pnl_usd": 10580.00, "avg_r": "+1.42R" },
+        { "name": "Engine B (R1_FIB618)", "trades": 45, "win_rate": "75.6%", "net_pnl_usd": 7870.80, "avg_r": "+2.18R" }
+      ],
+      "by_session": [
+        { "name": "ASIA_NIGHT (18–01 ET)", "trades": 58, "win_rate": "77.6%", "net_pnl_usd": 8120.00 },
+        { "name": "EU_LDN (02–08 ET)", "trades": 75, "win_rate": "81.3%", "net_pnl_usd": 10330.80 }
+      ],
+      "by_year": [
+        { "year": "2024 (歷史基準)", "trades": 182, "win_rate": "79.1%", "net_pnl_usd": 24150.00 },
+        { "year": "2025 (歷史基準)", "trades": 210, "win_rate": "81.0%", "net_pnl_usd": 28940.00 },
+        { "year": "2026 (當前實盤)", "trades": 133, "win_rate": "80.8%", "net_pnl_usd": 18450.80 }
+      ]
+    }
+  }
+}

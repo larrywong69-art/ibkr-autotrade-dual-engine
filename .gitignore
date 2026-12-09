@@ -57,6 +57,7 @@ cloud_deploy/docker-compose.ibgateway.yml
 cloud_deploy/start_cloud.sh
 
 # Backtest results & data exports
+new_strategy_staging/
 backtest_*.csv
 backtest_*.json
 backtest_*.png

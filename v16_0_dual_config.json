@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "strategy_name": "V16.0_DUAL_ENGINE_OFFICIAL",
+    "version": "16.0-1M-Verified",
+    "config_source": "v16_0_dual_config.json",
+    "description": "V16.0 雙引擎架構 (Engine A · V15.25 短線均值回歸 + Engine B · R1_FIB618 趨勢回調) 實盤守護監控"
+  },
+  "engines": [
+    {
+      "id": "engine_a_v1525",
+      "label": "Engine A · V15.25 短線均值回歸",
+      "strategy": "V15.25 · 5M S3_EXT_FADE",
+      "tf": "5M",
+      "session_et": "22:00 – 08:59 ET",
+      "tp_r_levels": [1.2, 2.2, 3.2],
+      "be_trigger_r": 0.70,
+      "time_stop_hours": 6.0
+    },
+    {
+      "id": "engine_b_pa1h",
+      "label": "Engine B · R1_FIB618 趨勢回調",
+      "strategy": "PA1H · 1H R1_FIB618 Swing",
+      "tf": "1H 訊號 + 1M 掛單",
+      "session_et": "18:00 – 08:59 ET",
+      "tp_r_levels": [1.8, 3.2, 5.5],
+      "be_trigger_r": 1.00,
+      "time_stop_hours": 48.0
+    }
+  ]
+}

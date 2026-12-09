@@ -228,9 +228,38 @@ def diagnose_v14(f: dict[str, Any], min_sl_pts: float = 3.0) -> dict[str, Any]:
         cands = (s1_long + s1_short) if adx <= 22.0 else (s3_long + s3_short)
         miss = next((lbl for lbl, ok in cands if not ok), None)
         reason = ("\u672a\u9054\u689d\u4ef6\uff1a" + miss) if miss else "\u689d\u4ef6\u9f4a\u5099\uff0c\u7b49\u5f85 5M \u6536\u76e4\u78ba\u8a8d"
+
+    subsystems = {
+        "S1": {
+            "id": "S1",
+            "name": "S1 · 5M 箱體反轉",
+            "icon": "📦",
+            "active": True,
+            "badge": bool(sig and sig[0] == "S1_BOX_REV"),
+            "badge_text": ("S1 觸發" if sig and sig[0] == "S1_BOX_REV" else ("S1 監測中" if adx <= 22.0 else "ADX>22 停用")),
+            "long_title": "多頭 (箱底反彈)",
+            "short_title": "空頭 (箱頂回落)",
+            "long": s1_long,
+            "short": s1_short,
+        },
+        "S3": {
+            "id": "S3",
+            "name": "S3 · 5M 乖離回歸",
+            "icon": "📉",
+            "active": True,
+            "badge": bool(sig and sig[0] == "S3_EXT_FADE"),
+            "badge_text": ("S3 觸發" if sig and sig[0] == "S3_EXT_FADE" else ("S3 監測中" if adx > 22.0 else "ADX≤22 停用")),
+            "long_title": "多頭 (超跌回歸)",
+            "short_title": "空頭 (超漲回歸)",
+            "long": s3_long,
+            "short": s3_short,
+        }
+    }
+
     return {
         "signal": ({"sub": sig[0], "side": sig[1], "r": sig[2]} if sig else None),
         "reason": reason,
+        "subsystems": subsystems,
         "s1_long": s1_long, "s1_short": s1_short,
         "s3_long": s3_long, "s3_short": s3_short,
         "short_ok": short_ok,
@@ -1170,6 +1199,23 @@ class V14LiveShadowHub:
                      if k in ("atr", "adx", "adx_prev", "rsi2_prev", "ema20", "ema50", "ema200",
                               "bh16", "bl16", "box16", "bar_atr", "cpos", "ac", "hr")}
         tele = {
+            "strategy": {
+                "id": "v14.0_o",
+                "name": lc.get("name", "V14.0_O"),
+                "version": lc.get("version", "14.0.0"),
+                "type": "V14_5M",
+                "timeframe": "5M",
+                "description": lc.get("description", "V14.0_O 官方版 · S1 箱體反轉 + S3 乖離回歸 · 5M 雙軌策略"),
+                "entry_order_type": lc.get("entry_order_type", "MKT"),
+                "risk_pct": lc.get("risk_pct", 0.025),
+                "active_subsystems": ["S1", "S3"],
+                "active_hours": None,
+                "deadzone_hours": [16, 17, 18, 19, 20],
+                "be_trigger_r": 1.0,
+                "be_offset_pts": 0.0,
+                "tp_multipliers": [1.0, 2.0, 3.0],
+                "time_stop_hours": lc.get("time_stop_hours", 6.0),
+            },
             "updated_at_et": ts.isoformat(),
             "price": round(price, 2),
             "bar_5m": f5["ts"].isoformat() if f5 else None,
@@ -1191,6 +1237,7 @@ class V14LiveShadowHub:
         }
         out = Path(str(Path(self.cfg["shadow_hub"]["leaderboard_json"]).with_name("v14_telemetry.json")))
         atomic_write_json(out, tele)
+        atomic_write_json(out.with_name("telemetry.json"), tele)
         # Keep the dashboard connection file fresh on the same 5M cadence.
         self._save_connection_status()
 
@@ -1211,10 +1258,11 @@ class V14LiveShadowHub:
                             "status": "CLOSED",
                         })
         p = self.state.get("pos")
+        strat_name = lc.get("name", "V14.0_O") if 'lc' in locals() else "V14.0_O"
         if p:
             q = p["rem_es"] * 10 + p["rem_mes"]
             rows.append({
-                "strategy": "V14.0_O", "mode": "LIVE", "sub": p["sub"], "side": p["side"],
+                "strategy": strat_name, "mode": "LIVE", "sub": p["sub"], "side": p["side"],
                 "open_time": p["et"], "close_time": None,
                 "qty_mes_eq": q, "entry_px": p["entry"], "exit_px": None,
                 "pnl_usd": round(p.get("realized_pnl", 0.0) + (price - p["entry"]) * p["side"] * q * 5.0, 2),
@@ -1233,6 +1281,7 @@ class V14LiveShadowHub:
         rows.sort(key=lambda r: r["close_time"] or r["open_time"], reverse=True)
         out = Path(str(Path(self.cfg["shadow_hub"]["leaderboard_json"]).with_name("v14_trades.json")))
         atomic_write_json(out, rows[:10])
+        atomic_write_json(out.with_name("trades_recent.json"), rows[:10])
 
     def _live_snapshot(self) -> dict[str, Any]:
         eq = self._get_equity() if self.ib.isConnected() else (self.state["peak_equity"] or 30000.0)
