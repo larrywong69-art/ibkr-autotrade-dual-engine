@@ -494,15 +494,15 @@ def _engine_b_view(cfg, tele, state, equity, throttle, now_et):
         "risk_pct": eb.get("risk_pct"),
         "time_stop_hours": eb.get("time_stop_hours"),
         "status": status,
-        # The hub does NOT persist 1H pivot prices, retracement % or the
-        # impulse/pullback velocity ratio anywhere (telemetry carries only the
-        # armed edge/SL/TTL). These fields are therefore honestly null; the
-        # frontend shows them as unavailable instead of inventing values.
-        "pivot_high": None,
-        "pivot_low": None,
-        "swing_pts": None,
-        "retracement_pct": None,
-        "vel_ratio_live": None,
+        "pivot_high": b.get("pivot_high"),
+        "pivot_low": b.get("pivot_low"),
+        "prev_1h_low": b.get("prev_1h_low"),
+        "prev_1h_high": b.get("prev_1h_high"),
+        "break_1h_ok": b.get("break_1h_ok"),
+        "swing_pts": b.get("swing_pts"),
+        "retracement_pct": b.get("retracement_pct"),
+        "vel_ratio_live": b.get("vel_ratio_live"),
+        "extreme": b.get("extreme"),
         "edge": b.get("edge"),
         "sl_ref": b.get("sl_ref"),
         "dir": b.get("dir"),

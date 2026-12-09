@@ -301,13 +301,43 @@ function renderEngines(){
   if(B.status==='armed')bb='<div class="banner2 a">已掛單等待觸價（ARMED）· '+esc(B.session_et||'')+'</div>';
   else bb='<div class="banner2 n">待機掃描中（'+esc(B.session_et||'')+'）</div>';
   let rows='';
-  rows+='<div class="gate"><span>最近因果樞軸（L=3, R=3）</span><span class="muted">Hub 未提供</span></div>';
-  rows+='<div class="gate"><span>浪幅 / 回調比例（目標 50% – 72%）</span><span class="muted">Hub 未提供</span></div>';
-  rows+='<div class="gate"><span>動能對比 Impulse / Pullback（門檻 ≥ 1.50x）</span><span class="muted">Hub 未提供</span></div>';
+  const pivText = (B.pivot_high != null && B.pivot_low != null)
+    ? ('高 ' + n2(B.pivot_high) + ' / 低 ' + n2(B.pivot_low) + '（幅 ' + n2(B.swing_pts) + ' pt）')
+    : '掃描中';
+  rows+='<div class="gate"><span>最近因果樞軸（L=3, R=3）</span><span class="muted">'+esc(pivText)+'</span></div>';
+
+  let brkText='等待轉折';
+  let brkOk=false;
+  if(B.prev_1h_low!=null && B.prev_1h_high!=null){
+    if(B.break_1h_ok){
+      brkText='已破前 1H 極值（5M 確認已觸發）✓';
+      brkOk=true;
+    } else {
+      brkText='多需破低 ≤ '+n2(B.prev_1h_low)+' / 空需破高 ≥ '+n2(B.prev_1h_high);
+    }
+  }
+  rows+='<div class="gate"><span>1H 轉折破位啟用 5M 確認</span><span class="ok '+(brkOk?'y':'n')+'">'+esc(brkText)+'</span></div>';
+
+  let retText='待觸發';
+  let retOk=false;
+  if(B.retracement_pct!=null){
+    retText=B.retracement_pct.toFixed(1)+'%';
+    retOk=(B.retracement_pct>=50.0 && B.retracement_pct<=72.0);
+  }
+  rows+='<div class="gate"><span>浪幅 / 回調比例（目標 50% – 72%）</span><span class="ok '+(retOk?'y':(B.retracement_pct!=null?'n':''))+'">'+esc(retText)+'</span></div>';
+
+  let velText='待觸發';
+  let velOk=false;
+  if(B.vel_ratio_live!=null){
+    velText=B.vel_ratio_live.toFixed(2)+'x';
+    velOk=(B.vel_ratio_live>=(B.vel_ratio||1.50));
+  }
+  rows+='<div class="gate"><span>動能對比 Impulse / Pullback（門檻 ≥ 1.50x）</span><span class="ok '+(velOk?'y':(B.vel_ratio_live!=null?'n':''))+'">'+esc(velText)+'</span></div>';
   let armed='';
   if(B.status==='armed'){
     const ttl=B.ttl_min!=null?B.ttl_min:0, total=B.setup_ttl_minutes||120;
-    armed='<div class="mt16"><div class="cap" style="margin-bottom:8px">61.8% 限價掛單</div>'
+    const extText = B.extreme != null ? (' · 防線: ' + (B.dir===1?'破高 > ':'破低 < ') + n2(B.extreme) + ' 自動撤單') : '';
+    armed='<div class="mt16"><div class="cap" style="margin-bottom:8px">61.8% 限價掛單' + esc(extText) + '</div>'
       +'<div><span class="pill a big">'+(B.dir===1?'做多':'做空')+' @ '+n2(B.edge)+'</span></div>'
       +'<div class="kv"><span class="k">預估止損</span><span class="v num neg">'+n2(B.sl_ref)+'（'+(B.est_r_dist!=null?B.est_r_dist.toFixed(1)+' pt':'—')+'）</span></div>'
       +'<div class="kv"><span class="k">預估口數</span><span class="v num">'+(B.est_lots_mes_eq!=null?B.est_es+' ES + '+B.est_mes+' MES（共 '+B.est_lots_mes_eq+' MES）':'—')+'</span></div>'
