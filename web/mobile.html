@@ -166,6 +166,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   <div class="block-header" onclick="toggleBlock('block2')">
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
       <h2 style="margin:0;">二、動態決策顯示區</h2>
+      <span class="cap" style="color:var(--muted);font-size:12px;">雙向全時段即時決策矩陣</span>
     </div>
     <div style="display:flex;align-items:center;gap:10px;">
       <div id="decisionLivePrice" style="font-size:13px; font-weight:700; color:var(--sky); font-family:var(--font-mono); background:rgba(56,189,248,0.1); padding:4px 8px; border-radius:6px; border:1px solid rgba(56,189,248,0.3); display:flex; align-items:center; gap:6px;">
@@ -452,7 +453,7 @@ function renderEngines(){
     } else if (eng.status === 'active' || eng.status === 'scanning') {
       banner = '<div class="banner2 g">活躍監控中（' + esc(eng.session_et || '') + '）</div>';
     } else {
-      banner = '<div class="banner2 n">休眠避險時段（' + esc(eng.session_et || '') + '）</div>';
+      banner = '<div class="banner2 n">待機掃描中（等待訊號觸發 · ' + esc(eng.session_et || '') + '）</div>';
     }
 
     let cool = '';

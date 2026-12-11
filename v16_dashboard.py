@@ -434,7 +434,7 @@ def _load_active_config(base_dir, tele):
 
 
 def _engine_v913_a_view(cfg, tele, state, now_et):
-    """Build dynamic decision matrix for V9.13 Engine A: S1_16H_BOX_BOUNCE."""
+    """Build dynamic decision matrix for V9.13 Engine A: S1_16H_BOX_BOUNCE (Dual-Direction All-Session)."""
     ea = cfg.get("engine_a_s1box") or {}
     b1h = (tele or {}).get("bar_1h") or {}
     gates_data = (tele or {}).get("gates") or {}
@@ -451,11 +451,17 @@ def _engine_v913_a_view(cfg, tele, state, now_et):
     is_golden = (now_et.hour > 9 or (now_et.hour == 9 and now_et.minute >= 30)) and now_et.hour < 16
     min_sl_pts = 7.0 if is_golden else 5.5
 
+    skip_asia_short = bool(ea.get("skip_asia_short", False))
     adx_max = float(ea.get("adx_max") or 22.0)
     min_box_atr = float(ea.get("min_box_width_atr") or 2.5)
+    edge_buf = float(ea.get("edge_buffer_atr", 0.10)) * atr if atr > 0 else 0.0
 
     gate_adx_ok = (adx <= adx_max) if adx > 0 else False
     gate_box_ok = (box16 >= min_box_atr * atr) if (atr > 0 and box16 > 0) else False
+    short_allowed = (not skip_asia_short) or (not is_asia)
+
+    session_gate_val = "24H 雙向多空全開 (未設亞盤禁空)" if not skip_asia_short else ("亞洲盤 (禁做空)" if is_asia else "歐美盤 (多空全開)")
+    session_gate_label = "時段風控 (全時段開放做空)" if not skip_asia_short else "時段風控 (亞洲盤 18:00-02:00 禁做空)"
 
     gates = [
         {
@@ -476,11 +482,11 @@ def _engine_v913_a_view(cfg, tele, state, now_et):
         },
         {
             "name": "session_asia",
-            "label": "時段風控 (亞洲盤 18:00-02:00 禁做空)",
-            "ok": not is_asia,
-            "val": "亞洲盤 (禁做空)" if is_asia else "歐美盤 (多空全開)",
-            "value": "亞洲盤 (禁做空)" if is_asia else "歐美盤 (多空全開)",
-            "threshold": "非亞洲盤允許做空",
+            "label": session_gate_label,
+            "ok": short_allowed,
+            "val": session_gate_val,
+            "value": session_gate_val,
+            "threshold": "全時段允許做多與做空" if not skip_asia_short else "非亞洲盤允許做空",
         },
         {
             "name": "spread_sl",
@@ -502,21 +508,25 @@ def _engine_v913_a_view(cfg, tele, state, now_et):
     elif gate_adx_ok and gate_box_ok:
         status = "active"
     else:
-        status = "dormant"
+        status = "scanning"
+
+    long_trigger = round(bl16 + edge_buf, 2) if bl16 > 0 else None
+    short_trigger = round(bh16 - edge_buf, 2) if (bh16 > 0 and short_allowed) else None
 
     triggers = {
-        "long_trigger_px": round(bl16, 2) if bl16 > 0 else None,
-        "short_trigger_px": round(bh16, 2) if (bh16 > 0 and not is_asia) else None,
-        "short_allowed": not is_asia,
+        "long_trigger_px": long_trigger,
+        "short_trigger_px": short_trigger,
+        "short_allowed": short_allowed,
         "box_low": round(bl16, 2) if bl16 > 0 else None,
         "box_high": round(bh16, 2) if bh16 > 0 else None,
         "box_width_pts": round(box16, 2) if box16 > 0 else None,
         "box_width_atr": round(box16 / atr, 2) if atr > 0 else None,
         "active_setup": setup_a,
         "pills": [
-            {"label": "箱底做多", "value": ("≤ %.2f" % bl16) if bl16 > 0 else "計算中", "color": "g"},
-            {"label": "箱頂做空", "value": (("≥ %.2f" % bh16) if not is_asia else "亞盤禁空鎖定") if bh16 > 0 else "計算中", "color": "r" if not is_asia else "n"},
+            {"label": "箱底做多", "value": ("≤ %.2f (觸底反彈)" % long_trigger) if long_trigger else "計算中", "color": "g"},
+            {"label": "箱頂做空", "value": (("≥ %.2f (觸頂回落)" % short_trigger) if short_allowed else "亞盤禁空鎖定") if short_trigger else "計算中", "color": "r" if short_allowed else "n"},
             {"label": "箱體寬度", "value": ("%.2f pt (%.1f×ATR)" % (box16, box16 / atr if atr > 0 else 0)) if box16 > 0 else "—", "color": "s"},
+            {"label": "時段權限", "value": "24H 全時段雙向" if not skip_asia_short else ("歐美多空全開" if not is_asia else "亞盤禁空"), "color": "g" if short_allowed else "a"},
         ]
     }
 
@@ -524,10 +534,10 @@ def _engine_v913_a_view(cfg, tele, state, now_et):
         "id": "engine_a_s1box",
         "engine": "A",
         "name": ea.get("name", "S1_16H_BOX_BOUNCE"),
-        "label": "Engine A · S1 16H箱體邊界反彈",
+        "label": "Engine A · S1 16H箱體反彈 (全時段雙向)",
         "tf": "1H 箱體 + 1M 觸碰",
         "signal_tf_minutes": ea.get("signal_tf_minutes", 60),
-        "session_et": "24H 全天候 (亞盤禁空)",
+        "session_et": "24H 全時段雙向 (多空全開)" if not skip_asia_short else "24H 全天候 (亞盤禁空)",
         "active_hours_et": list(range(24)),
         "enabled": bool(ea.get("enabled", True)),
         "status": status,
@@ -546,7 +556,7 @@ def _engine_v913_a_view(cfg, tele, state, now_et):
 
 
 def _engine_v913_b_view(cfg, tele, state, now_et):
-    """Build dynamic decision matrix for V9.13 Engine B: S2_DAILY_BULL_PANIC_BOUNCE."""
+    """Build dynamic decision matrix for V9.13 Engine B: S2_PANIC_AND_REVERSE (Dual-Direction All-Session)."""
     eb = cfg.get("engine_b_s2panic") or {}
     b1h = (tele or {}).get("bar_1h") or {}
     gates_data = (tele or {}).get("gates") or {}
@@ -554,6 +564,7 @@ def _engine_v913_b_view(cfg, tele, state, now_et):
     setup_b = active_setups.get("B") or (state or {}).get("active_setup_b")
     open_pos = ((tele or {}).get("open_positions") or {}).get("B") or (state or {}).get("pos_b")
 
+    atr = float(b1h.get("atr") or 0.0)
     adx = float(b1h.get("adx") or 0.0)
     rsi2 = float(b1h.get("rsi2") or 50.0)
     cpos = float(b1h.get("cpos") or 0.5)
@@ -561,32 +572,23 @@ def _engine_v913_b_view(cfg, tele, state, now_et):
     is_golden = (now_et.hour > 9 or (now_et.hour == 9 and now_et.minute >= 30)) and now_et.hour < 16
     min_sl_pts = 7.0 if is_golden else 5.5
 
-    rsi2_max = float(eb.get("rsi2_max") or 6.0)
     min_adx = float(eb.get("min_adx") or 15.0)
-    min_cpos = float(eb.get("min_cpos") or 0.55)
+    rsi2_max_long = float(eb.get("rsi_oversold_long", eb.get("rsi2_max", 6.0)))
+    rsi2_min_short = float(eb.get("rsi_overbought_short", 94.0))
+    min_cpos_long = float(eb.get("cpos_long_min", eb.get("min_cpos", 0.55)))
+    max_cpos_short = float(eb.get("cpos_short_max", 0.45))
+    require_daily_bull = bool(eb.get("require_daily_bull", False))
+    enable_reverse_short = bool(eb.get("enable_reverse_short", True))
+    require_bear_for_short = bool(eb.get("require_daily_bear_for_short", False))
 
-    gate_bull_ok = bull_1d
-    gate_rsi2_ok = (rsi2 <= rsi2_max)
     gate_adx_ok = (adx >= min_adx) if adx > 0 else False
-    gate_cpos_ok = (cpos >= min_cpos)
+    gate_long_cond = (rsi2 <= rsi2_max_long) and (cpos >= min_cpos_long)
+    gate_short_cond = (rsi2 >= rsi2_min_short) and (cpos <= max_cpos_short)
+
+    short_allowed = enable_reverse_short and (not require_bear_for_short or not bull_1d)
+    long_allowed = (not require_daily_bull or bull_1d)
 
     gates = [
-        {
-            "name": "daily_bull_ema50",
-            "label": "大局牛市 (Daily Close > EMA50)",
-            "ok": gate_bull_ok,
-            "val": "多頭趨勢 (Close > EMA50)" if gate_bull_ok else "空頭趨勢 (禁開多)",
-            "value": "多頭趨勢 (Close > EMA50)" if gate_bull_ok else "空頭趨勢 (禁開多)",
-            "threshold": "> EMA50",
-        },
-        {
-            "name": "rsi2_panic",
-            "label": "1H 極度恐慌 RSI(2) (≤ %.1f)" % rsi2_max,
-            "ok": gate_rsi2_ok,
-            "val": "RSI2 %.2f" % rsi2,
-            "value": "RSI2 %.2f" % rsi2,
-            "threshold": "≤ %.1f" % rsi2_max,
-        },
         {
             "name": "adx_trend",
             "label": "動能強度 1H ADX (≥ %.1f)" % min_adx,
@@ -596,12 +598,36 @@ def _engine_v913_b_view(cfg, tele, state, now_et):
             "threshold": "≥ %.1f" % min_adx,
         },
         {
-            "name": "cpos_hammer",
-            "label": "長下影探底回升 CPOS (≥ %.2f)" % min_cpos,
-            "ok": gate_cpos_ok,
-            "val": "CPOS %.2f" % cpos,
-            "value": "CPOS %.2f" % cpos,
-            "threshold": "≥ %.2f" % min_cpos,
+            "name": "long_panic_setup",
+            "label": "多頭超賣抄底 (1H RSI2 ≤ %.1f 且 CPOS ≥ %.2f)" % (rsi2_max_long, min_cpos_long),
+            "ok": gate_long_cond,
+            "val": "RSI2 %.2f · CPOS %.2f" % (rsi2, cpos),
+            "value": "RSI2 %.2f · CPOS %.2f" % (rsi2, cpos),
+            "threshold": "RSI2 ≤ %.1f & CPOS ≥ %.2f" % (rsi2_max_long, min_cpos_long),
+        },
+        {
+            "name": "short_exhaust_setup",
+            "label": "空頭衰竭放空 (1H RSI2 ≥ %.1f 且 CPOS ≤ %.2f)" % (rsi2_min_short, max_cpos_short),
+            "ok": gate_short_cond,
+            "val": "RSI2 %.2f · CPOS %.2f" % (rsi2, cpos),
+            "value": "RSI2 %.2f · CPOS %.2f" % (rsi2, cpos),
+            "threshold": "RSI2 ≥ %.1f & CPOS ≤ %.2f" % (rsi2_min_short, max_cpos_short),
+        },
+        {
+            "name": "regime_support",
+            "label": "大局背景與雙向支援 (Daily EMA50)",
+            "ok": True,
+            "val": ("多頭趨勢 (Close > EMA50 · 抄底: S2_PANIC_LONG)" if bull_1d else "空頭趨勢 (Close ≤ EMA50 · 抄底: S2_PANIC_REV_BEAR_LONG 逆勢抄底)") + (" · 放空: S2_PANIC_REV_SHORT" if short_allowed else " · 放空鎖定"),
+            "value": ("多頭趨勢 (Close > EMA50 · 抄底: S2_PANIC_LONG)" if bull_1d else "空頭趨勢 (Close ≤ EMA50 · 抄底: S2_PANIC_REV_BEAR_LONG 逆勢抄底)") + (" · 放空: S2_PANIC_REV_SHORT" if short_allowed else " · 放空鎖定"),
+            "threshold": "全時段雙向支援",
+        },
+        {
+            "name": "spread_sl",
+            "label": "時段底線止損 (黃金 7.0pt / 平時 5.5pt)",
+            "ok": True,
+            "val": "黃金時段 7.0 pt" if is_golden else "離峰時段 5.5 pt",
+            "value": "黃金時段 7.0 pt" if is_golden else "離峰時段 5.5 pt",
+            "threshold": "≥ %.1f pt" % min_sl_pts,
         },
     ]
 
@@ -612,29 +638,30 @@ def _engine_v913_b_view(cfg, tele, state, now_et):
         status = "in_position"
     elif setup_b:
         status = "armed"
-    elif gate_bull_ok and gate_rsi2_ok and gate_adx_ok and gate_cpos_ok:
+    elif gate_adx_ok and (gate_long_cond or gate_short_cond):
         status = "active"
     else:
-        status = "dormant"
+        status = "scanning"
 
     triggers = {
-        "mode": "LONG_ONLY_ON_PANIC_REVERSAL",
+        "mode": "DUAL_DIRECTION_ALL_SESSION",
         "active_setup": setup_b,
         "pills": [
-            {"label": "策略方向", "value": "LONG ONLY 只做多", "color": "g"},
-            {"label": "恐慌門檻", "value": "RSI(2) ≤ %.1f" % rsi2_max, "color": "a"},
-            {"label": "探底收盤要求", "value": "CPOS ≥ %.2f" % min_cpos, "color": "s"},
+            {"label": "做多抄底門檻", "value": "RSI(2) ≤ %.1f + CPOS ≥ %.2f (長下影收陽)" % (rsi2_max_long, min_cpos_long), "color": "g"},
+            {"label": "做空放空門檻", "value": "RSI(2) ≥ %.1f + CPOS ≤ %.2f (長上影收陰)" % (rsi2_min_short, max_cpos_short), "color": "r" if short_allowed else "n"},
+            {"label": "動能強度濾網", "value": "1H ADX ≥ %.1f" % min_adx, "color": "s"},
+            {"label": "交易時段", "value": "24H 全時段雙向 (多空全開)", "color": "g"},
         ]
     }
 
     return {
         "id": "engine_b_s2panic",
         "engine": "B",
-        "name": eb.get("name", "S2_DAILY_BULL_PANIC_BOUNCE"),
-        "label": "Engine B · S2 日線牛市恐慌反彈",
-        "tf": "1H 恐慌反轉 + 1M 進場",
+        "name": eb.get("name", "S2_PANIC_AND_REVERSE"),
+        "label": "Engine B · S2 恐慌抄底與超買放空 (全時段雙向)",
+        "tf": "1H 恐慌/衰竭反轉 + 1M 進場",
         "signal_tf_minutes": eb.get("signal_tf_minutes", 60),
-        "session_et": "24H 全天候 (只做多)",
+        "session_et": "24H 全時段雙向 (多空全開)",
         "active_hours_et": list(range(24)),
         "enabled": bool(eb.get("enabled", True)),
         "status": status,
@@ -646,6 +673,7 @@ def _engine_v913_b_view(cfg, tele, state, now_et):
         "min_sl_pts": min_sl_pts,
         "risk_pct": eb.get("risk_pct", 0.025),
         "time_stop_hours": eb.get("time_stop_hours", 36.0),
+        "short_allowed": short_allowed,
     }
 
 

@@ -415,6 +415,8 @@ class V913ProductionHub(V913DualEngineTrader):
         status = {
             "updated_at_et": now.isoformat(),
             "connected": is_conn,
+            "cme_maintenance": bool(self._conn.get("cme_maintenance", False)),
+            "cme_maintenance_reason": str(self._conn.get("cme_maintenance_reason", "")),
             "connected_since": self._conn.get("connected_since"),
             "last_disconnect_at": self._conn.get("last_disconnect_at"),
             "disconnect_count": int(self._conn.get("disconnect_count", 0)),
@@ -586,6 +588,27 @@ class V913ProductionHub(V913DualEngineTrader):
             self.b1h["l"] = min(self.b1h["l"], l)
             self.b1h["c"] = c
 
+    def is_cme_maintenance(self, now_et: Optional[datetime] = None) -> tuple[bool, str]:
+        """
+        判斷 CME Globex (MES / MNQ / ES / NQ) 是否處於例行維護休市時段 (美東時間 ET)。
+        例行結算休市：週一至週四 17:00–18:00 ET (60分鐘)
+        週末休市：美東週五 17:00 至 週日 18:00 ET
+        其餘時段皆為正常交易時段。
+        """
+        if now_et is None:
+            now_et = datetime.now(self.tz)
+        wd = now_et.weekday()  # 0=Mon ... 4=Fri, 5=Sat, 6=Sun
+        hm = now_et.hour * 60 + now_et.minute
+        if wd == 5:
+            return True, "CME 週末休市 (美東週日 18:00 開市)"
+        if wd == 6 and hm < 18 * 60:
+            return True, "CME 週末休市 (美東今日 18:00 開市)"
+        if wd == 4 and hm >= 17 * 60:
+            return True, "CME 週末休市 (美東週日 18:00 開市)"
+        if wd in (0, 1, 2, 3) and (17 * 60 <= hm < 18 * 60):
+            return True, "CME 每日例行結算維護 (美東 17:00–18:00)"
+        return False, "CME 開市交易中"
+
     def _resubscribe_bars(self) -> None:
         try:
             if hasattr(self, "_rt_bars") and self._rt_bars:
@@ -596,7 +619,7 @@ class V913ProductionHub(V913DualEngineTrader):
             self._rt_bars = self.ib.reqRealTimeBars(self.mes_c, 5, "TRADES", False)
             self._rt_bars.updateEvent += self._on_rt_5sec_bar
             self._last_bar_ts = time.time()
-            self.logger.info("Successfully re-subscribed to 5s real-time bars.")
+            self.logger.info("Successfully re-subscribed to 5s real-time bars on %s.", getattr(self.mes_c, "localSymbol", "MES"))
         except Exception as e:
             self.logger.warning("Failed to re-subscribe 5s real-time bars: %s", e)
 
@@ -604,8 +627,8 @@ class V913ProductionHub(V913DualEngineTrader):
         self.logger.info("Connected to IB Gateway.")
         self._conn["connected"] = True
         self._conn["connected_since"] = datetime.now(self.tz).isoformat()
+        self._conn["last_error"] = None
         self._save_connection_status()
-        self._tg_notify_connection("connected", "V9.13 實盤 Hub 已成功連線 IB Gateway")
 
     def _on_ib_disconnected(self) -> None:
         self.logger.warning("Disconnected from IB Gateway.")
@@ -613,7 +636,6 @@ class V913ProductionHub(V913DualEngineTrader):
         self._conn["last_disconnect_at"] = datetime.now(self.tz).isoformat()
         self._conn["disconnect_count"] = int(self._conn.get("disconnect_count", 0)) + 1
         self._save_connection_status()
-        self._tg_notify_connection("disconnected", "IB Gateway 連線中斷，看門狗準備重連")
 
     def _on_ib_error(self, reqId: int, errorCode: int, errorString: str, contract: Any) -> None:
         if errorCode in {2104, 2106, 2158}:
@@ -625,7 +647,7 @@ class V913ProductionHub(V913DualEngineTrader):
             self._save_connection_status()
             self._resubscribe_bars()
             return
-        if errorCode == 1100:
+        if errorCode in {1100, 2110, 504}:
             self.logger.warning("IBKR connection lost (%d): %s", errorCode, errorString)
             self._conn["connected"] = False
             self._conn["last_disconnect_at"] = datetime.now(self.tz).isoformat()
@@ -636,18 +658,33 @@ class V913ProductionHub(V913DualEngineTrader):
         self._conn["last_error"] = f"[{errorCode}] {errorString}"
         self._save_connection_status()
 
-    def run(self) -> None:
+    def _connect_and_init(self, is_reconnect: bool = False) -> bool:
         ic = self.cfg["ibkr"]
-        self.logger.info("Starting V9.13 Production Live Hub (port %d, account %s)...", ic["port"], ic["account_id"])
+        try:
+            if self.ib.isConnected():
+                try:
+                    self.ib.disconnect()
+                except Exception:
+                    pass
+                time.sleep(1.5)
 
-        if not self.dry_run:
-            self.ib.connect(ic["host"], ic["port"], clientId=ic["client_id"])
+            self.logger.info("%s連線 IB Gateway (%s:%d, client_id=%d)...",
+                             "正在重新" if is_reconnect else "正在",
+                             ic["host"], ic["port"], ic["client_id"])
+            self.ib.connect(ic["host"], ic["port"], clientId=ic["client_id"], timeout=15)
+
+            # 重新繫結事件回呼
+            try:
+                self.ib.connectedEvent -= self._on_ib_connected
+                self.ib.disconnectedEvent -= self._on_ib_disconnected
+                self.ib.errorEvent -= self._on_ib_error
+            except Exception:
+                pass
             self.ib.connectedEvent += self._on_ib_connected
             self.ib.disconnectedEvent += self._on_ib_disconnected
             self.ib.errorEvent += self._on_ib_error
-            self._on_ib_connected()
 
-            # Account safety assertion
+            # 帳號安全校驗 (fail-closed exit 42)
             accounts = self.ib.managedAccounts()
             self.logger.info("Connected accounts: %s", accounts)
             if ic["account_id"] not in accounts:
@@ -659,13 +696,13 @@ class V913ProductionHub(V913DualEngineTrader):
             self.es_c = self._resolve_front(ic["std_symbol"])
             self.logger.info("Contracts qualified: MES=%s, ES=%s", self.mes_c.localSymbol, self.es_c.localSymbol)
 
-            # Warmup indicators
+            # 指標預熱 (啟動或重連後刷新最新歷史 K 線)
             self._warmup()
             self._warmup_done = True
 
-            # Initial equity query
+            # 初始淨值查詢
             eq = self._get_equity(force=True)
-            self.logger.info("Initial equity verified: $%.2f USD", eq)
+            self.logger.info("Equity verified: $%.2f USD", eq)
             now_et = datetime.now(self.tz)
             today_str = now_et.strftime("%Y-%m-%d")
             if self.state.get("session_date") != today_str:
@@ -673,48 +710,147 @@ class V913ProductionHub(V913DualEngineTrader):
                 self.state["session_start_equity"] = eq
                 self._save_state()
 
-            # Subscribe to 5-second real time bars
-            self._rt_bars = self.ib.reqRealTimeBars(self.mes_c, 5, "TRADES", False)
-            self._rt_bars.updateEvent += self._on_rt_5sec_bar
+            # 訂閱 5 秒實時 K 線
+            self._resubscribe_bars()
 
-            # Immediate telemetry write on startup
-            init_price = float(self.last_1h_bar.get("close", 0.0)) if self.last_1h_bar else 0.0
-            self._write_telemetry({"ts": now_et}, init_price)
-            self._write_leaderboard()
+            self._conn["connected"] = True
+            self._conn["connected_since"] = now_et.isoformat()
+            self._conn["last_error"] = None
             self._save_connection_status()
 
-            # Background thread for periodic telemetry and watchdogs
-            def _watchdog_worker():
-                while True:
-                    time.sleep(self._watchdog_interval_s)
+            if is_reconnect:
+                self.logger.info("✅ IB Gateway 自動重連成功！MES 5s 即時行情已恢復流通。")
+                self._tg_send(
+                    "🟢 <b>【IBKR 連線已自動恢復】</b>\n"
+                    f"V9.13 實盤引擎已成功重新連線至 IB Gateway (Port: {ic['port']})！\n"
+                    f"• <b>最新帳戶淨值</b>: ${eq:,.2f} USD\n"
+                    f"• <b>合約標的</b>: MES ({self.mes_c.localSymbol}) / ES ({self.es_c.localSymbol})\n"
+                    f"• <b>數據訂閱</b>: 5 秒實時 K 線已重新訂閱並流暢推送\n"
+                    f"• <b>交易狀態</b>: 雙引擎即時守護中"
+                )
+            else:
+                self._tg_notify_connection("connected", "V9.13 實盤 Hub 已成功連線 IB Gateway")
+
+            return True
+        except Exception as e:
+            self.logger.warning("連線 IB Gateway 失敗: %s", e)
+            self._conn["connected"] = False
+            self._conn["last_error"] = str(e)
+            self._save_connection_status()
+            return False
+
+    def run(self) -> None:
+        ic = self.cfg["ibkr"]
+        self.logger.info("Starting V9.13 Production Live Hub (port %d, account %s)...", ic["port"], ic["account_id"])
+
+        if self.dry_run:
+            self.logger.info("V9.13 DRY RUN mode active.")
+            return
+
+        # 初始連線嘗試
+        self._connect_and_init(is_reconnect=False)
+
+        now_et = datetime.now(self.tz)
+        init_price = float(self.last_1h_bar.get("close", 0.0)) if self.last_1h_bar else 0.0
+        self._write_telemetry({"ts": now_et}, init_price)
+        self._write_leaderboard()
+        self._save_connection_status()
+
+        self.logger.info("V9.13 Production Hub RUNNING with CME Settlement Auto-Recovery watchdog.")
+
+        was_maintenance = False
+        last_reconnect_ts = 0.0
+        last_watchdog_ts = 0.0
+
+        while True:
+            try:
+                now_et = datetime.now(self.tz)
+                in_maint, maint_reason = self.is_cme_maintenance(now_et)
+
+                # 1. CME 結算維護時段狀態流轉檢查
+                if in_maint:
+                    if not was_maintenance:
+                        was_maintenance = True
+                        self.logger.info("⏸️ [CME 結算休市] %s，暫停行情報警與常規重連，靜待 18:00 ET 開市自愈連線。", maint_reason)
+                        self._conn["cme_maintenance"] = True
+                        self._conn["cme_maintenance_reason"] = maint_reason
+                        self._save_connection_status()
+                else:
+                    if was_maintenance:
+                        # 關鍵點：剛過了 18:00 ET 結算維護窗口，市場重新開市！
+                        was_maintenance = False
+                        self.logger.info("🔔 [CME 開市排程] 美東 18:00 CME 結算維護結束，啟動自動恢復連線與行情重新訂閱！")
+                        self._conn["cme_maintenance"] = False
+                        self._conn["cme_maintenance_reason"] = ""
+                        self._save_connection_status()
+                        self._tg_send(
+                            "🔔 <b>【CME 維護結束 · 開市自動恢復】</b>\n"
+                            "美東時間 18:00 CME 每日例行結算休市已順利結束！\n"
+                            "• <b>市場狀態</b>: CME Globex 重新開市交易\n"
+                            "• <b>守護動作</b>: 系統正自動校準連線並恢復 5s 即時行情訂閱..."
+                        )
+                        # 若斷線則立即連線，若仍連線則重新訂閱 5s K 線以清除舊 buffer
+                        if not (self.ib and self.ib.isConnected()):
+                            self.logger.info("CME 開市發現連線未通，執行開市即時重連...")
+                            self._connect_and_init(is_reconnect=True)
+                        else:
+                            self.logger.info("CME 開市連線存活，刷新 5s 即時行情訂閱...")
+                            self._resubscribe_bars()
+                            try:
+                                self._warmup()
+                            except Exception as we:
+                                self.logger.warning("開市刷新歷史 K 線警告: %s", we)
+
+                # 2. 檢查連線狀態與自動重連機制
+                is_conn = bool(self.ib and self.ib.isConnected())
+
+                if not is_conn:
+                    self._conn["connected"] = False
+                    now_mono = time.monotonic()
+                    reconnect_interval = 60.0 if in_maint else 10.0
+                    if now_mono - last_reconnect_ts >= reconnect_interval:
+                        last_reconnect_ts = now_mono
+                        self.logger.info("🔄 嘗試自動重新連線 IB Gateway (%s)...",
+                                         "CME休市巡檢" if in_maint else "常規重連")
+                        success = self._connect_and_init(is_reconnect=True)
+                        if success:
+                            self.logger.info("✅ 自動重新連線 IB Gateway 成功！")
+
+                    time.sleep(1.0)
+                    continue
+
+                # 3. 若連線正常，透過 ib.sleep(1.0) 驅動事件循環 (處理 5s K 線、委託回報、報價推送)
+                self.ib.sleep(1.0)
+
+                # 4. 定期看門狗邏輯 (每 5 秒執行一次)
+                now_mono = time.monotonic()
+                if now_mono - last_watchdog_ts >= self._watchdog_interval_s:
+                    last_watchdog_ts = now_mono
                     try:
                         eq = self._get_equity()
                         now_dt = datetime.now(self.tz)
+                        self._conn["connected"] = True
                         self._conn["last_account_ok_at"] = now_dt.isoformat()
                         self._conn["last_equity_usd"] = eq
                         self._write_leaderboard()
                         self._save_connection_status()
 
-                        # Watchdog: if no bar received for > 30s while connected, re-subscribe
-                        if self.ib and self.ib.isConnected():
-                            self._conn["connected"] = True
-                            if time.time() - getattr(self, "_last_bar_ts", 0.0) > 30.0:
-                                self.logger.info("Real-time bars stale (>30s), re-subscribing...")
+                        # 數據新鮮度看門狗：僅在非維護休市時段檢查
+                        if not in_maint:
+                            bar_age = time.time() - getattr(self, "_last_bar_ts", 0.0)
+                            if bar_age > 30.0:
+                                self.logger.info("開市時段 5s K 線停滯 (>%.1fs)，自動重新訂閱...", bar_age)
                                 self._resubscribe_bars()
 
-                        # Periodically refresh telemetry timestamp so dashboard stays fresh
+                        # 定期刷新 dashboard 所需 telemetry
                         if self.b5 and self._last_price > 0:
                             self._write_telemetry(self.b5, self._last_price)
                     except Exception as ex:
                         self.logger.warning("Watchdog cycle error: %s", ex)
 
-            t = threading.Thread(target=_watchdog_worker, daemon=True)
-            t.start()
-
-            self.logger.info("V9.13 Production Hub RUNNING. Entering event loop.")
-            self.ib.run()
-        else:
-            self.logger.info("V9.13 DRY RUN mode active.")
+            except Exception as ex:
+                self.logger.error("V9.13 主事件循環未捕獲異常: %s", ex, exc_info=True)
+                time.sleep(2.0)
 
 
 def _deep_merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:

@@ -52,7 +52,7 @@ tmux new-window -t autotrade -n "Tunnel"
 tmux send-keys -t autotrade:Tunnel "cd $DIR && $PYTHON_BIN tunnel_manager.py" C-m
 
 tmux new-window -t autotrade -n "Engine"
-tmux send-keys -t autotrade:Engine "cd /home/larrywong69/v14_autotrade && ./venv/bin/python3 v9_13_hub_live.py --config v9_13_hub_config.json --deploy-config v9_13_hub_config.deploy.json" C-m
+tmux send-keys -t autotrade:Engine "cd /home/larrywong69/v14_autotrade && while true; do echo '🚀 [Supervisor] 啟動 V9.13 Production Hub...'; ./venv/bin/python3 v9_13_hub_live.py --config v9_13_hub_config.json --deploy-config v9_13_hub_config.deploy.json; EXIT_CODE=\$?; if [ \$EXIT_CODE -eq 42 ]; then echo '🚨 [FATAL] 帳號不符安全退出，暫停重啟'; break; fi; echo \"⚠️ [Supervisor] V9.13 Hub 異常退出 (code=\$EXIT_CODE)，5 秒後自動重啟...\"; sleep 5; done" C-m
 
 if command -v websockify &> /dev/null; then
     tmux new-window -t autotrade -n "noVNC"
@@ -60,7 +60,7 @@ if command -v websockify &> /dev/null; then
 fi
 
 tmux new-window -t autotrade -n "Shadow"
-tmux send-keys -t autotrade:Shadow "cd /home/larrywong69/v14_autotrade && ./venv/bin/python3 v17_shadow_hub_realtime.py --config v17_shadow_config.json" C-m
+tmux send-keys -t autotrade:Shadow "cd /home/larrywong69/v14_autotrade && while true; do echo '🚀 [Supervisor] 啟動 V17 Real-Time Shadow Hub...'; ./venv/bin/python3 v17_shadow_hub_realtime.py v17_shadow_config.json; EXIT_CODE=\$?; echo \"⚠️ [Supervisor] V17 Shadow 異常退出 (code=\$EXIT_CODE)，5 秒後自動重啟...\"; sleep 5; done" C-m
 
 echo "✅ 系統已在 Tmux 背景守護中運行 (V9.13 Production & V17 Shadow)！"
 echo "👉 查看運行日誌指令: tmux attach -t autotrade"

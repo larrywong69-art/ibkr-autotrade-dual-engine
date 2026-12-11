@@ -308,5 +308,76 @@ class TestV17RealtimeShadow(unittest.TestCase):
         self.assertEqual(saved["V13.0_OFFICIAL"]["pos"]["entry"], 7268.75)
 
 
+class TestCmeMaintenance(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        cfg_path = Path(self.tmpdir) / "hub_config.json"
+        cfg_content = {
+            "hub_name": "TEST",
+            "ibkr": {
+                "host": "127.0.0.1", "port": 4004, "client_id": 140, "account_id": "DUR340589",
+                "timezone": "America/New_York", "micro_symbol": "MES", "std_symbol": "ES",
+                "exchange": "CME", "currency": "USD", "roll_days_before_expiry": 5
+            },
+            "shadow_hub": {
+                "initial_virtual_equity": 30000.0,
+                "shadow_state_file": str(Path(self.tmpdir) / "state.json"),
+                "shadow_trades_csv": str(Path(self.tmpdir) / "trades.csv"),
+                "leaderboard_json": str(Path(self.tmpdir) / "lb.json"),
+                "strategies": []
+            }
+        }
+        cfg_path.write_text(json.dumps(cfg_content), encoding="utf-8")
+        self.hub = V17RealtimeShadowHub(str(cfg_path))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def test_cme_daily_maintenance_weekday(self):
+        # 2026-12-14 is a Monday
+        mon_1659 = datetime(2026, 12, 14, 16, 59, tzinfo=ET)
+        maint, _ = self.hub.is_cme_maintenance(mon_1659)
+        self.assertFalse(maint)
+
+        mon_1700 = datetime(2026, 12, 14, 17, 0, tzinfo=ET)
+        maint, reason = self.hub.is_cme_maintenance(mon_1700)
+        self.assertTrue(maint)
+        self.assertIn("例行結算維護", reason)
+
+        mon_1745 = datetime(2026, 12, 14, 17, 45, tzinfo=ET)
+        maint, _ = self.hub.is_cme_maintenance(mon_1745)
+        self.assertTrue(maint)
+
+        mon_1800 = datetime(2026, 12, 14, 18, 0, tzinfo=ET)
+        maint, _ = self.hub.is_cme_maintenance(mon_1800)
+        self.assertFalse(maint)
+
+    def test_cme_weekend_maintenance(self):
+        # 2026-12-18 is Friday
+        fri_1659 = datetime(2026, 12, 18, 16, 59, tzinfo=ET)
+        maint, _ = self.hub.is_cme_maintenance(fri_1659)
+        self.assertFalse(maint)
+
+        fri_1700 = datetime(2026, 12, 18, 17, 0, tzinfo=ET)
+        maint, reason = self.hub.is_cme_maintenance(fri_1700)
+        self.assertTrue(maint)
+        self.assertIn("週末休市", reason)
+
+        # 2026-12-19 is Saturday
+        sat_1200 = datetime(2026, 12, 19, 12, 0, tzinfo=ET)
+        maint, reason = self.hub.is_cme_maintenance(sat_1200)
+        self.assertTrue(maint)
+        self.assertIn("週末休市", reason)
+
+        # 2026-12-20 is Sunday
+        sun_1759 = datetime(2026, 12, 20, 17, 59, tzinfo=ET)
+        maint, _ = self.hub.is_cme_maintenance(sun_1759)
+        self.assertTrue(maint)
+
+        sun_1800 = datetime(2026, 12, 20, 18, 0, tzinfo=ET)
+        maint, _ = self.hub.is_cme_maintenance(sun_1800)
+        self.assertFalse(maint)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -603,6 +603,20 @@ class V17RealtimeShadowHub:
         self.b5: Optional[dict[str, Any]] = None
         self.b1h: Optional[dict[str, Any]] = None
         self._last_save_ts = 0.0
+        self._last_bar_ts = time.time()
+
+        self._conn = {
+            "connected": False,
+            "connected_since": None,
+            "last_disconnect_at": None,
+            "disconnect_count": 0,
+            "last_error": None,
+            "cme_maintenance": False,
+            "cme_maintenance_reason": "",
+            "last_heartbeat_at": None,
+        }
+        self.conn_file = (base_dir / "v17_shadow_connection_status.json").resolve()
+        self._rt_bars: Any = None
 
     def _setup_logger(self, path: str) -> logging.Logger:
         lg = logging.getLogger("V17_SHADOW_HUB")
@@ -634,6 +648,12 @@ class V17RealtimeShadowHub:
         for sh in self.shadows:
             data[sh.id] = sh.to_dict()
         atomic_write_json(self.state_file, data)
+
+    def _save_connection_status(self) -> None:
+        try:
+            atomic_write_json(self.conn_file, self._conn)
+        except Exception as e:
+            self.logger.warning("Failed to save connection status: %s", e)
 
     def _save_leaderboard(self) -> None:
         entries = []
@@ -681,6 +701,7 @@ class V17RealtimeShadowHub:
         """Core real-time handler invoked every 5 seconds."""
         if not has_new_bar or not bars:
             return
+        self._last_bar_ts = time.time()
         b = bars[-1]
         ts = b.time.astimezone(self.tz)
 
@@ -770,22 +791,250 @@ class V17RealtimeShadowHub:
                     sub, side, r_dist, limit_px = sig
                     sh.arm_setup(ts, sub, side, r_dist, limit_px, prio=1, csv_path=csv_p)
 
+    def is_cme_maintenance(self, now_et: Optional[datetime] = None) -> tuple[bool, str]:
+        """
+        判斷 CME Globex (MES / MNQ / ES / NQ) 是否處於例行維護休市時段 (美東時間 ET)。
+        例行結算休市：週一至週四 17:00–18:00 ET (60分鐘)
+        週末休市：美東週五 17:00 至 週日 18:00 ET
+        其餘時段皆為正常交易時段。
+        """
+        if now_et is None:
+            now_et = datetime.now(self.tz)
+        wd = now_et.weekday()  # 0=Mon ... 4=Fri, 5=Sat, 6=Sun
+        hm = now_et.hour * 60 + now_et.minute
+        if wd == 5:
+            return True, "CME 週末休市 (美東週日 18:00 開市)"
+        if wd == 6 and hm < 18 * 60:
+            return True, "CME 週末休市 (美東今日 18:00 開市)"
+        if wd == 4 and hm >= 17 * 60:
+            return True, "CME 週末休市 (美東週日 18:00 開市)"
+        if wd in (0, 1, 2, 3) and (17 * 60 <= hm < 18 * 60):
+            return True, "CME 每日例行結算維護 (美東 17:00–18:00)"
+        return False, "CME 開市交易中"
+
+    def _resubscribe_bars(self) -> None:
+        try:
+            if hasattr(self, "_rt_bars") and self._rt_bars:
+                try:
+                    self.ib.cancelRealTimeBars(self._rt_bars)
+                except Exception:
+                    pass
+            self._rt_bars = self.ib.reqRealTimeBars(self.mes_c, 5, "TRADES", False)
+            self._rt_bars.updateEvent += self._on_rt_5sec_bar
+            self._last_bar_ts = time.time()
+            self.logger.info("Successfully re-subscribed to 5s real-time bars on %s.", getattr(self.mes_c, "localSymbol", "MES"))
+        except Exception as e:
+            self.logger.warning("Failed to re-subscribe 5s real-time bars: %s", e)
+
+    def _on_ib_connected(self) -> None:
+        self.logger.info("Connected to IB Gateway.")
+        self._conn["connected"] = True
+        self._conn["connected_since"] = datetime.now(self.tz).isoformat()
+        self._conn["last_error"] = None
+        self._save_connection_status()
+
+    def _on_ib_disconnected(self) -> None:
+        self.logger.warning("Disconnected from IB Gateway.")
+        self._conn["connected"] = False
+        self._conn["last_disconnect_at"] = datetime.now(self.tz).isoformat()
+        self._conn["disconnect_count"] = int(self._conn.get("disconnect_count", 0)) + 1
+        self._save_connection_status()
+
+    def _on_ib_error(self, reqId: int, errorCode: int, errorString: str, contract: Any) -> None:
+        if errorCode in {2104, 2106, 2158}:
+            return
+        if errorCode in {1101, 1102}:
+            self.logger.info("IBKR connection restored (%d): %s", errorCode, errorString)
+            self._conn["connected"] = True
+            self._conn["last_error"] = None
+            self._save_connection_status()
+            self._resubscribe_bars()
+            return
+        if errorCode in {1100, 2110, 504}:
+            self.logger.warning("IBKR connection lost (%d): %s", errorCode, errorString)
+            self._conn["connected"] = False
+            self._conn["last_disconnect_at"] = datetime.now(self.tz).isoformat()
+            self._conn["last_error"] = f"[{errorCode}] {errorString}"
+            self._save_connection_status()
+            return
+        self.logger.warning("IBKR error %d: %s", errorCode, errorString)
+        self._conn["last_error"] = f"[{errorCode}] {errorString}"
+        self._save_connection_status()
+
+    def _warmup(self) -> None:
+        self.logger.info("Starting historical data warmup for V17 Shadow Hub...")
+        try:
+            bars_1h = self.ib.reqHistoricalData(self.mes_c, "", "20 D", "1 hour", "TRADES", False, 2)
+            for b in bars_1h[:-1]:
+                if hasattr(b.date, "astimezone"):
+                    ts = b.date.astimezone(self.tz)
+                elif isinstance(b.date, datetime):
+                    ts = b.date.replace(tzinfo=ZoneInfo("UTC")).astimezone(self.tz)
+                else:
+                    ts = datetime.combine(b.date, datetime.min.time(), tzinfo=self.tz)
+                self.ind_1h.update(ts, float(b.open), float(b.high), float(b.low), float(b.close))
+
+            bars_5m = self.ib.reqHistoricalData(self.mes_c, "", "3 D", "5 mins", "TRADES", False, 2)
+            for b in bars_5m[:-1]:
+                if hasattr(b.date, "astimezone"):
+                    ts = b.date.astimezone(self.tz)
+                elif isinstance(b.date, datetime):
+                    ts = b.date.replace(tzinfo=ZoneInfo("UTC")).astimezone(self.tz)
+                else:
+                    ts = datetime.combine(b.date, datetime.min.time(), tzinfo=self.tz)
+                self.ind_5m.update(ts, float(b.open), float(b.high), float(b.low), float(b.close))
+
+            try:
+                bars_1d = self.ib.reqHistoricalData(self.mes_c, "", "80 D", "1 day", "TRADES", False, 2)
+                if len(bars_1d) >= 50:
+                    closes = [float(b.close) for b in bars_1d]
+                    k = 2.0 / 51.0
+                    ema50 = closes[0]
+                    for px in closes[1:]:
+                        ema50 = (1.0 - k) * ema50 + k * px
+                    self.bull_1d_ema50 = bool(closes[-1] > ema50)
+                    self.logger.info("Daily EMA50 check: Close=%.2f, EMA50=%.2f -> bull_1d=%s", closes[-1], ema50, self.bull_1d_ema50)
+            except Exception as e:
+                self.logger.warning("Daily EMA50 check error (defaulting True): %s", e)
+                self.bull_1d_ema50 = True
+        except Exception as e:
+            self.logger.warning("Historical data warmup failed (will build dynamically): %s", e)
+
+    def _connect_and_init(self, is_reconnect: bool = False) -> bool:
+        ic = self.cfg["ibkr"]
+        try:
+            if self.ib.isConnected():
+                try:
+                    self.ib.disconnect()
+                except Exception:
+                    pass
+                time.sleep(1.5)
+
+            self.logger.info("%s連線 IB Gateway (%s:%d, client_id=%d)...",
+                             "正在重新" if is_reconnect else "正在",
+                             ic["host"], ic["port"], ic["client_id"])
+            self.ib.connect(ic["host"], ic["port"], clientId=ic["client_id"], timeout=15)
+
+            try:
+                self.ib.connectedEvent -= self._on_ib_connected
+                self.ib.disconnectedEvent -= self._on_ib_disconnected
+                self.ib.errorEvent -= self._on_ib_error
+            except Exception:
+                pass
+            self.ib.connectedEvent += self._on_ib_connected
+            self.ib.disconnectedEvent += self._on_ib_disconnected
+            self.ib.errorEvent += self._on_ib_error
+
+            self.mes_c = self._resolve_front(ic["micro_symbol"])
+            self.logger.info("Contract qualified: MES=%s", self.mes_c.localSymbol)
+
+            self._warmup()
+            self._resubscribe_bars()
+
+            now_et = datetime.now(self.tz)
+            self._conn["connected"] = True
+            self._conn["connected_since"] = now_et.isoformat()
+            self._conn["last_error"] = None
+            self._save_connection_status()
+            self._save_state()
+            self._save_leaderboard()
+
+            if is_reconnect:
+                self.logger.info("✅ V17 影子引擎自動重連成功！MES 5s 即時行情已恢復。")
+            return True
+        except Exception as e:
+            self.logger.warning("連線 IB Gateway 失敗: %s", e)
+            self._conn["connected"] = False
+            self._conn["last_error"] = str(e)
+            self._save_connection_status()
+            return False
+
     def run(self) -> None:
         ic = self.cfg["ibkr"]
-        self.logger.info("Connecting to IB Gateway %s:%d (client_id=%d)...", ic["host"], ic["port"], ic["client_id"])
-        self.ib.connect(ic["host"], ic["port"], clientId=ic["client_id"])
-        self.logger.info("Connected successfully.")
+        self.logger.info("Starting V17 Real-Time Shadow Hub (port %d, client_id %d)...", ic["port"], ic["client_id"])
 
-        self.mes_c = self._resolve_front(ic["micro_symbol"])
-        self.logger.info("Contract qualified: MES=%s", self.mes_c.localSymbol)
+        self._connect_and_init(is_reconnect=False)
+        self.logger.info("V17 Real-Time Shadow Hub RUNNING with CME Settlement Auto-Recovery watchdog.")
 
-        self._rt_bars = self.ib.reqRealTimeBars(self.mes_c, 5, "TRADES", False)
-        self._rt_bars.updateEvent += self._on_rt_5sec_bar
+        was_maintenance = False
+        last_reconnect_ts = 0.0
+        last_watchdog_ts = 0.0
 
-        self._save_state()
-        self._save_leaderboard()
-        self.logger.info("V17 Real-Time Shadow Hub ACTIVE. Entering event loop.")
-        self.ib.run()
+        while True:
+            try:
+                now_et = datetime.now(self.tz)
+                in_maint, maint_reason = self.is_cme_maintenance(now_et)
+
+                # 1. CME 結算維護時段狀態流轉檢查
+                if in_maint:
+                    if not was_maintenance:
+                        was_maintenance = True
+                        self.logger.info("⏸️ [CME 結算休市] %s，影子系統暫停行情報警與常規重連，靜待 18:00 ET 開市自愈連線。", maint_reason)
+                        self._conn["cme_maintenance"] = True
+                        self._conn["cme_maintenance_reason"] = maint_reason
+                        self._save_connection_status()
+                else:
+                    if was_maintenance:
+                        was_maintenance = False
+                        self.logger.info("🔔 [CME 開市排程] 美東 18:00 CME 結算維護結束，影子系統啟動自動恢復連線與行情重新訂閱！")
+                        self._conn["cme_maintenance"] = False
+                        self._conn["cme_maintenance_reason"] = ""
+                        self._save_connection_status()
+                        if not (self.ib and self.ib.isConnected()):
+                            self.logger.info("CME 開市發現連線未通，影子系統執行開市即時重連...")
+                            self._connect_and_init(is_reconnect=True)
+                        else:
+                            self.logger.info("CME 開市連線存活，影子系統刷新 5s 即時行情訂閱...")
+                            self._resubscribe_bars()
+                            try:
+                                self._warmup()
+                            except Exception as we:
+                                self.logger.warning("開市刷新歷史 K 線警告: %s", we)
+
+                # 2. 檢查連線狀態與自動重連機制
+                is_conn = bool(self.ib and self.ib.isConnected())
+
+                if not is_conn:
+                    self._conn["connected"] = False
+                    now_mono = time.monotonic()
+                    reconnect_interval = 60.0 if in_maint else 10.0
+                    if now_mono - last_reconnect_ts >= reconnect_interval:
+                        last_reconnect_ts = now_mono
+                        self.logger.info("🔄 嘗試自動重新連線 IB Gateway (%s)...",
+                                         "CME休市巡檢" if in_maint else "常規重連")
+                        success = self._connect_and_init(is_reconnect=True)
+                        if success:
+                            self.logger.info("✅ 影子系統自動重新連線 IB Gateway 成功！")
+
+                    time.sleep(1.0)
+                    continue
+
+                # 3. 若連線正常，透過 ib.sleep(1.0) 驅動事件循環
+                self.ib.sleep(1.0)
+
+                # 4. 定期看門狗邏輯 (每 5 秒執行一次)
+                now_mono = time.monotonic()
+                if now_mono - last_watchdog_ts >= 5.0:
+                    last_watchdog_ts = now_mono
+                    try:
+                        now_dt = datetime.now(self.tz)
+                        self._conn["connected"] = True
+                        self._conn["last_heartbeat_at"] = now_dt.isoformat()
+                        self._save_leaderboard()
+                        self._save_connection_status()
+
+                        # 數據新鮮度看門狗：僅在非維護休市時段檢查
+                        if not in_maint:
+                            bar_age = time.time() - getattr(self, "_last_bar_ts", 0.0)
+                            if bar_age > 30.0:
+                                self.logger.info("開市時段 5s K 線停滯 (>%.1fs)，自動重新訂閱...", bar_age)
+                                self._resubscribe_bars()
+                    except Exception as ex:
+                        self.logger.warning("Watchdog cycle error: %s", ex)
+
+            except Exception as e:
+                self.logger.error("V17 Shadow Hub main loop error: %s", e, exc_info=True)
+                time.sleep(2.0)
 
 
 def main() -> None:

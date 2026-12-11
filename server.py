@@ -1825,7 +1825,7 @@ class ControlDashboardHandler(SimpleHTTPRequestHandler):
                     if "Shadow" not in shadow_check.stdout:
                         subprocess.run(["tmux", "new-window", "-t", "autotrade", "-n", "Shadow"], capture_output=True)
                     
-                    shadow_cmd = "cd ~/v14_autotrade && ./venv/bin/python3 v17_shadow_hub_realtime.py --config v17_shadow_config.json"
+                    shadow_cmd = "cd ~/v14_autotrade && ./venv/bin/python3 v17_shadow_hub_realtime.py v17_shadow_config.json"
                     subprocess.run(["tmux", "send-keys", "-t", "autotrade:Shadow", "C-c"], capture_output=True)
                     time.sleep(1)
                     subprocess.run(["tmux", "send-keys", "-t", "autotrade:Shadow", shadow_cmd, "C-m"], capture_output=True)
