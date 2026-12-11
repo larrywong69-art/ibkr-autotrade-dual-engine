@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>V16.0 雙引擎監控台</title>
+<title>ES / MES 實盤雙引擎全天候監控台</title>
 <style>
 :root{
   --bg:#0B1120; --card:#111827; --border:#1F2937;
@@ -122,83 +122,233 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   .calday{min-height:64px;padding:6px}
   .calday .p{font-size:13px}
 }
+.block-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;cursor:pointer;user-select:none;padding:8px 12px;background:rgba(30,41,59,.45);border-radius:8px;border-left:4px solid var(--sky);transition:all .2s ease}
+.block-header:hover{background:rgba(51,65,85,.7)}
+.block-header h2{margin:0;font-size:18px}
+.fold-btn{background:rgba(15,23,42,.6);border:1px solid var(--border);color:var(--mut);width:28px;height:28px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-size:13px;cursor:pointer;transition:all .2s ease}
+.block-header:hover .fold-btn{color:#fff;border-color:var(--sky)}
+.block.collapsed .fold-btn .chevron{display:inline-block;transform:rotate(-90deg)}
+.block.collapsed .block-body{display:none !important}
+.block.collapsed{margin-bottom:12px}
+@keyframes modalIn{from{opacity:0;transform:scale(0.96)}to{opacity:1;transform:scale(1)}}
 </style>
 </head>
 <body>
 <div class="wrap">
 <header class="top">
   <div>
-    <h1>V16.0 雙引擎監控台</h1>
+    <h1 id="pageTitle">ES / MES 實盤雙引擎全天候監控台</h1>
     <div class="sub" id="subtitle">載入中…</div>
   </div>
   <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
     <span class="cap" id="age">—</span>
     <button class="btn" id="refreshBtn" onclick="loadAll()">立即重新整理</button>
+    <button class="btn" style="background:#1e293b;border:1px solid #3b82f6;color:#93c5fd;font-weight:600;" onclick="toggleAllBlocks()" title="一鍵摺疊或展開所有區域">折疊/展開全部</button>
+    <button class="btn" style="background:#451a03;border:1px solid #f59e0b;color:#fcd34d;font-weight:700;" onclick="openSystemControlModal()" title="重啟 IB Gateway、交易引擎或 VM">⚙️ 服務與VM重啟</button>
   </div>
 </header>
 <div class="banner off" id="offBanner"></div>
 <div class="banner stale" id="staleBanner"></div>
 
 <section class="block" id="block1">
-  <h2>一、連線狀態區</h2>
-  <div class="grid4" id="healthCards"></div>
+  <div class="block-header" onclick="toggleBlock('block1')">
+    <h2>一、連線狀態區</h2>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <button class="fold-btn" title="摺疊/展開"><span class="chevron">▼</span></button>
+    </div>
+  </div>
+  <div class="block-body">
+    <div class="grid4" id="healthCards"></div>
+  </div>
 </section>
 
 <section class="block" id="block2">
-  <h2>二、動態決策顯示區</h2>
-  <div class="grid2">
-    <div class="card" id="engineA"></div>
-    <div class="card" id="engineB"></div>
+  <div class="block-header" onclick="toggleBlock('block2')">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+      <h2 style="margin:0;">二、動態決策顯示區</h2>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <div id="decisionLivePrice" style="font-size:14px; font-weight:700; color:var(--sky); font-family:var(--font-mono); background:rgba(56,189,248,0.1); padding:4px 10px; border-radius:6px; border:1px solid rgba(56,189,248,0.3); display:flex; align-items:center; gap:8px;">
+        <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--emerald); box-shadow:0 0 6px var(--emerald);"></span>
+        MES 實時報價: <span id="decisionPriceVal" style="color:#fff; font-size:15px;">—</span>
+      </div>
+      <button class="fold-btn" title="摺疊/展開"><span class="chevron">▼</span></button>
+    </div>
+  </div>
+  <div class="block-body">
+    <div class="grid2">
+      <div class="card" id="engineA"></div>
+      <div class="card" id="engineB"></div>
+    </div>
   </div>
 </section>
 
 <section class="block" id="block3">
-  <h2>三、持倉區域</h2>
-  <div id="positions"></div>
+  <div class="block-header" onclick="toggleBlock('block3')">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+      <h2 style="margin:0;">三、持倉區域</h2>
+      <span class="cap" style="color:var(--muted);font-size:13px;">左：Engine A 箱體反彈 (MES/ES) · 右：Engine B 恐慌反彈 (MES/ES)</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <button class="fold-btn" title="摺疊/展開"><span class="chevron">▼</span></button>
+    </div>
+  </div>
+  <div class="block-body">
+    <div id="positions"></div>
+  </div>
 </section>
 
 <section class="block" id="block4">
-  <h2>四、影子策略區</h2>
-  <div class="card"><div class="twrap"><table id="shadowTable"></table></div>
-  <div class="small muted mt16" id="shadowNote"></div></div>
+  <div class="block-header" onclick="toggleBlock('block4')">
+    <h2>四、影子策略區</h2>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <button class="fold-btn" title="摺疊/展開"><span class="chevron">▼</span></button>
+    </div>
+  </div>
+  <div class="block-body">
+    <div class="card"><div class="twrap"><table id="shadowTable"></table></div>
+    <div class="small muted mt16" id="shadowNote"></div></div>
+  </div>
 </section>
 
 <section class="block" id="block5">
-  <h2>五、成交紀錄區</h2>
-  <div class="card">
-    <div class="filters" id="tradeFilters"></div>
-    <div class="twrap"><table id="tradeTable"></table></div>
-    <div class="pager" id="tradePager"></div>
+  <div class="block-header" onclick="toggleBlock('block5')">
+    <h2>五、成交紀錄區</h2>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <button class="fold-btn" title="摺疊/展開"><span class="chevron">▼</span></button>
+    </div>
+  </div>
+  <div class="block-body">
+    <div class="card">
+      <div class="filters" id="tradeFilters"></div>
+      <div class="twrap"><table id="tradeTable"></table></div>
+      <div class="pager" id="tradePager"></div>
+    </div>
   </div>
 </section>
 
 <section class="block" id="block6">
-  <h2>六、盈虧紀錄區</h2>
-  <div class="kpi4" id="pnlKpis"></div>
-  <div class="charts">
-    <div class="card"><h3>淨值曲線與回撤</h3><div id="eqChart"></div><div id="ddChart" class="mt16"></div></div>
-    <div class="card"><h3>月度盈虧</h3><div id="moChart"></div></div>
+  <div class="block-header" onclick="toggleBlock('block6')">
+    <h2>六、盈虧紀錄區</h2>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <button class="fold-btn" title="摺疊/展開"><span class="chevron">▼</span></button>
+    </div>
   </div>
-  <div class="attr3" id="attrCards"></div>
+  <div class="block-body">
+    <div class="kpi4" id="pnlKpis"></div>
+    <div class="charts">
+      <div class="card"><h3>淨值曲線與回撤</h3><div id="eqChart"></div><div id="ddChart" class="mt16"></div></div>
+      <div class="card"><h3>月度盈虧</h3><div id="moChart"></div></div>
+    </div>
+    <div class="attr3" id="attrCards"></div>
+  </div>
 </section>
 
 <section class="block" id="block7">
-  <h2>七、每日盈虧日曆與合併實盤盈虧</h2>
-  <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px" class="mb16">
-      <div id="mergedLine" class="small"></div>
-      <div style="display:flex;gap:8px;align-items:center">
-        <button class="btn" onclick="calMove(-1)">‹ 上月</button>
-        <span id="calTitle" style="font-weight:600"></span>
-        <button class="btn" onclick="calMove(1)">下月 ›</button>
-      </div>
+  <div class="block-header" onclick="toggleBlock('block7')">
+    <h2>七、每日盈虧日曆與合併實盤盈虧</h2>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <button class="fold-btn" title="摺疊/展開"><span class="chevron">▼</span></button>
     </div>
-    <div class="cal" id="calGrid"></div>
-    <div class="small muted mt16" id="calDetail">點按某日查看當日成交明細。</div>
+  </div>
+  <div class="block-body">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px" class="mb16">
+        <div id="mergedLine" class="small"></div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button class="btn" onclick="calMove(-1)">‹ 上月</button>
+          <span id="calTitle" style="font-weight:600"></span>
+          <button class="btn" onclick="calMove(1)">下月 ›</button>
+        </div>
+      </div>
+      <div class="cal" id="calGrid"></div>
+      <div class="small muted mt16" id="calDetail">點按某日查看當日成交明細。</div>
+    </div>
   </div>
 </section>
 
 <div class="small muted" id="footNote"></div>
+</div>
+
+<!-- 系統控制與重啟彈窗 -->
+<div id="systemControlModal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.75);backdrop-filter:blur(6px);z-index:9999;align-items:center;justify-content:center;padding:16px;">
+  <div style="background:var(--card);border:1px solid var(--border);border-radius:14px;max-width:540px;width:100%;box-shadow:0 20px 40px rgba(0,0,0,0.5);overflow:hidden;animation:modalIn 0.2s ease-out;">
+    <div style="background:rgba(30,41,59,0.85);padding:16px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+      <h3 style="margin:0;font-size:18px;color:#fff;display:flex;align-items:center;gap:8px;">
+        ⚙️ 系統重啟與連線急救控制台
+      </h3>
+      <button onclick="closeSystemControlModal()" style="background:none;border:none;color:var(--mut);font-size:24px;cursor:pointer;line-height:1;">&times;</button>
+    </div>
+    <div style="padding:20px;">
+      <!-- PIN 認證區域 -->
+      <div style="margin-bottom:18px;background:var(--bg);padding:12px;border-radius:8px;border:1px solid var(--border);">
+        <label style="display:block;font-size:13px;color:var(--mut);margin-bottom:6px;font-weight:600;">管理員安全 PIN 碼：</label>
+        <div style="display:flex;gap:8px;">
+          <input type="password" id="ctrlPinInput" placeholder="請輸入安全 PIN 碼" style="flex:1;background:#0f172a;border:1px solid var(--border);color:#fff;padding:8px 12px;border-radius:6px;font-family:var(--font-mono);font-size:15px;">
+          <button class="btn" onclick="saveCtrlPin()" style="white-space:nowrap;">記住 PIN</button>
+        </div>
+        <div id="ctrlPinStatus" style="font-size:12px;margin-top:4px;color:var(--mut);"></div>
+      </div>
+
+      <!-- 控制動作列表 -->
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <!-- Option 1: Gateway Restart -->
+        <div style="background:var(--bg);border:1px solid rgba(56,189,248,0.3);border-radius:10px;padding:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+          <div>
+            <div style="font-weight:700;color:var(--sky);font-size:15px;display:flex;align-items:center;gap:6px;">
+              🚀 重啟 IB Gateway 容器 (斷線急救)
+            </div>
+            <div style="font-size:13px;color:var(--mut);margin-top:3px;">
+              最快急救！重啟 IB Gateway 容器 (~20秒)，修復 95% IBKR 斷線或 Socket 卡住，不中斷網頁。
+            </div>
+          </div>
+          <button class="btn" style="background:#0284c7;color:#fff;border:none;padding:8px 16px;white-space:nowrap;font-weight:600;" onclick="executeSystemAction('gateway')">立即執行</button>
+        </div>
+
+        <!-- Option 2: Live Hub Restart -->
+        <div style="background:var(--bg);border:1px solid rgba(16,185,129,0.3);border-radius:10px;padding:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+          <div>
+            <div style="font-weight:700;color:var(--green);font-size:15px;display:flex;align-items:center;gap:6px;">
+              ⚡ 重啟實盤交易 Hub (V9.13 Engine)
+            </div>
+            <div style="font-size:13px;color:var(--mut);margin-top:3px;">
+              重啟 Tmux 後台交易進程，重新載入歷史 1H/5M K 棒指標預熱並重新訂閱報價。
+            </div>
+          </div>
+          <button class="btn" style="background:#059669;color:#fff;border:none;padding:8px 16px;white-space:nowrap;font-weight:600;" onclick="executeSystemAction('hub')">立即執行</button>
+        </div>
+
+        <!-- Option 3: All Services Restart -->
+        <div style="background:var(--bg);border:1px solid rgba(245,158,11,0.3);border-radius:10px;padding:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+          <div>
+            <div style="font-weight:700;color:var(--amber);font-size:15px;display:flex;align-items:center;gap:6px;">
+              🔁 重啟全部交易服務 (Gateway + Hub + 影子策略)
+            </div>
+            <div style="font-size:13px;color:var(--mut);margin-top:3px;">
+              一次性重啟 IB Gateway、實盤引擎與影子策略，進行整體交易環境熱重置。
+            </div>
+          </div>
+          <button class="btn" style="background:#d97706;color:#fff;border:none;padding:8px 16px;white-space:nowrap;font-weight:600;" onclick="executeSystemAction('all')">立即執行</button>
+        </div>
+
+        <!-- Option 4: Full VM Reboot -->
+        <div style="background:var(--bg);border:1px solid rgba(239,68,68,0.3);border-radius:10px;padding:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+          <div>
+            <div style="font-weight:700;color:var(--red);font-size:15px;display:flex;align-items:center;gap:6px;">
+              ⚠️ 重啟整台雲端主機 (Reboot VM)
+            </div>
+            <div style="font-size:13px;color:var(--mut);margin-top:3px;">
+              整台雲端主機重開機 (~1-2分鐘)，系統啟動後 systemd 將自動喚醒隧道與全部守護程序。
+            </div>
+          </div>
+          <button class="btn" style="background:#dc2626;color:#fff;border:none;padding:8px 16px;white-space:nowrap;font-weight:700;" onclick="confirmRebootVM()">重開主機</button>
+        </div>
+      </div>
+
+      <!-- 執行狀態與反饋訊息 -->
+      <div id="ctrlResultMsg" style="display:none;margin-top:16px;padding:12px;border-radius:8px;font-size:14px;line-height:1.5;"></div>
+    </div>
+  </div>
 </div>
 <script>
 let D=null, TF={engine:'all',direction:'all',result:'all',page:1}, calMonth=null, calData=null;
@@ -234,7 +384,7 @@ function renderAll(){
   document.getElementById('subtitle').textContent=(m.strategy_name||'')+' · '+esc(m.version||'')+' · 每日止蝕 '+(m.daily_loss_breaker_pct!=null?(m.daily_loss_breaker_pct*100).toFixed(0)+'%':'—')+' · 數據來源：'+esc(m.config_source||'');
   document.getElementById('age').textContent=ageText();
   const off=document.getElementById('offBanner');
-  if(!m.hub_live){off.textContent='V16 Hub 未有數據：遙測檔案未出現（未部署或未啟動），以下顯示為空狀態。';off.classList.add('show');}
+  if(!m.hub_live){off.textContent='實盤 Hub 未有數據：遙測檔案未出現（未部署或未啟動），以下顯示為空狀態。';off.classList.add('show');}
   else off.classList.remove('show');
   const st=document.getElementById('staleBanner');
   if(m.stale){st.textContent='數據過期：最後 5M K 線已 '+Math.floor((m.data_age_s||0)/60)+' 分鐘前，請檢查 Hub / 行情連線。';st.classList.add('show');}
@@ -280,123 +430,159 @@ function fmtT(iso){if(!iso)return '—';const d=new Date(iso);if(isNaN(d))return
 function gateVal(g){return g&&g.value!=null?g.value:''}
 
 function renderEngines(){
-  const A=D.engines[0], B=D.engines[1];
-  const f5=A._f5||{};
-  let banner='';
-  if(A.status==='breaker_halted')banner='<div class="banner2 r">每日止蝕已觸發 · 今日停牌</div>';
-  else if(A.status==='active')banner='<div class="banner2 g">活躍監控中（'+esc(A.session_et||'')+'）</div>';
-  else banner='<div class="banner2 n">休眠避險時段（'+esc(A.session_et||'')+'）</div>';
-  let cool='';
-  if(A.cool_long_min)cool+='<div class="kv"><span class="k">做多冷卻倒數</span><span class="v num">'+A.cool_long_min+' 分鐘</span></div>';
-  if(A.cool_short_min)cool+='<div class="kv"><span class="k">做空冷卻倒數</span><span class="v num">'+A.cool_short_min+' 分鐘</span></div>';
-  let gates='';
-  (A.gates||[]).forEach(g=>{gates+='<div class="gate"><span>'+esc(g.label)+' <span class="muted">（'+esc(gateVal(g))+'）</span></span><span class="ok '+(g.ok?'y':'n')+'">'+(g.ok?'✓ 達標':'✗ 未達')+'</span></div>'});
-  const trig='<div class="mt16"><div class="cap" style="margin-bottom:8px">下一支 5M 觸發價位</div>'
-    +'<span class="pill g">做多 ≤ '+n2(A.next_long_px)+'</span> <span class="pill r">做空 ≥ '+n2(A.next_short_px)+'</span> '
-    +'<span class="tag '+(A.short_allowed===false?'r':'g')+'">'+(A.short_allowed===false?'做空鎖定（只做多）':'允許做空')+'</span></div>';
-  document.getElementById('engineA').innerHTML='<h3>Engine A · V15.25（5M S3_EXT_FADE）</h3>'+banner+gates+cool+trig
-    +'<div class="cap mt16">TP '+esc((A.tp_r_levels||[]).join(' / '))+'R · BE @ '+esc(A.be_trigger_r)+'R · 時限 '+esc(A.time_stop_hours)+'H · 風險 '+(A.risk_pct!=null?(A.risk_pct*100).toFixed(1)+'%':'—')+'</div>';
-  // Engine B: attach f5-free structure; pivots/retracement/velocity are not published by the hub
-  let bb='';
-  if(B.status==='armed')bb='<div class="banner2 a">已掛單等待觸價（ARMED）· '+esc(B.session_et||'')+'</div>';
-  else bb='<div class="banner2 n">待機掃描中（'+esc(B.session_et||'')+'）</div>';
-  let rows='';
-  const pivText = (B.pivot_high != null && B.pivot_low != null)
-    ? ('高 ' + n2(B.pivot_high) + ' / 低 ' + n2(B.pivot_low) + '（幅 ' + n2(B.swing_pts) + ' pt）')
-    : '掃描中';
-  rows+='<div class="gate"><span>最近因果樞軸（L=3, R=3）</span><span class="muted">'+esc(pivText)+'</span></div>';
+  const engines = D.engines || [];
+  const pxEl = document.getElementById('decisionPriceVal');
+  if (pxEl) {
+    pxEl.textContent = D.price != null ? ('$' + n2(D.price)) : '—';
+  }
+  if (!engines.length) return;
 
-  let brkText='等待轉折';
-  let brkOk=false;
-  if(B.prev_1h_low!=null && B.prev_1h_high!=null){
-    if(B.break_1h_ok){
-      brkText='已破前 1H 極值（5M 確認已觸發）✓';
-      brkOk=true;
+  engines.forEach((eng, idx) => {
+    const elId = idx === 0 ? 'engineA' : 'engineB';
+    const el = document.getElementById(elId);
+    if (!el) return;
+
+    let banner = '';
+    if (eng.status === 'breaker_halted') {
+      banner = '<div class="banner2 r">每日止蝕已觸發 · 今日停牌</div>';
+    } else if (eng.status === 'in_position') {
+      banner = '<div class="banner2 g">持倉中（執行動態風控 · ' + esc(eng.session_et || '') + '）</div>';
+    } else if (eng.status === 'armed') {
+      banner = '<div class="banner2 a">已掛單等待觸價（ARMED · ' + esc(eng.session_et || '') + '）</div>';
+    } else if (eng.status === 'active' || eng.status === 'scanning') {
+      banner = '<div class="banner2 g">活躍監控中（' + esc(eng.session_et || '') + '）</div>';
     } else {
-      brkText='多需破低 ≤ '+n2(B.prev_1h_low)+' / 空需破高 ≥ '+n2(B.prev_1h_high);
+      banner = '<div class="banner2 n">休眠避險時段（' + esc(eng.session_et || '') + '）</div>';
     }
-  }
-  rows+='<div class="gate"><span>1H 轉折破位啟用 5M 確認</span><span class="ok '+(brkOk?'y':'n')+'">'+esc(brkText)+'</span></div>';
 
-  let retText='待觸發';
-  let retOk=false;
-  if(B.retracement_pct!=null){
-    retText=B.retracement_pct.toFixed(1)+'%';
-    retOk=(B.retracement_pct>=50.0 && B.retracement_pct<=72.0);
-  }
-  rows+='<div class="gate"><span>浪幅 / 回調比例（目標 50% – 72%）</span><span class="ok '+(retOk?'y':(B.retracement_pct!=null?'n':''))+'">'+esc(retText)+'</span></div>';
+    let cool = '';
+    if (eng.cool_long_min) cool += '<div class="kv"><span class="k">做多冷卻倒數</span><span class="v num">' + eng.cool_long_min + ' 分鐘</span></div>';
+    if (eng.cool_short_min) cool += '<div class="kv"><span class="k">做空冷卻倒數</span><span class="v num">' + eng.cool_short_min + ' 分鐘</span></div>';
 
-  let velText='待觸發';
-  let velOk=false;
-  if(B.vel_ratio_live!=null){
-    velText=B.vel_ratio_live.toFixed(2)+'x';
-    velOk=(B.vel_ratio_live>=(B.vel_ratio||1.50));
-  }
-  rows+='<div class="gate"><span>動能對比 Impulse / Pullback（門檻 ≥ 1.50x）</span><span class="ok '+(velOk?'y':(B.vel_ratio_live!=null?'n':''))+'">'+esc(velText)+'</span></div>';
-  let armed='';
-  if(B.status==='armed'){
-    const ttl=B.ttl_min!=null?B.ttl_min:0, total=B.setup_ttl_minutes||120;
-    const extText = B.extreme != null ? (' · 防線: ' + (B.dir===1?'破高 > ':'破低 < ') + n2(B.extreme) + ' 自動撤單') : '';
-    armed='<div class="mt16"><div class="cap" style="margin-bottom:8px">61.8% 限價掛單' + esc(extText) + '</div>'
-      +'<div><span class="pill a big">'+(B.dir===1?'做多':'做空')+' @ '+n2(B.edge)+'</span></div>'
-      +'<div class="kv"><span class="k">預估止損</span><span class="v num neg">'+n2(B.sl_ref)+'（'+(B.est_r_dist!=null?B.est_r_dist.toFixed(1)+' pt':'—')+'）</span></div>'
-      +'<div class="kv"><span class="k">預估口數</span><span class="v num">'+(B.est_lots_mes_eq!=null?B.est_es+' ES + '+B.est_mes+' MES（共 '+B.est_lots_mes_eq+' MES）':'—')+'</span></div>'
-      +'<div class="kv"><span class="k">掛單剩餘有效時間</span><span class="v num">'+ttl+' / '+total+' 分鐘</span></div>'
-      +'<div style="height:10px;background:var(--bg);border:1px solid var(--border);border-radius:6px;overflow:hidden"><div style="height:100%;width:'+Math.max(0,Math.min(100,ttl/total*100))+'%;background:var(--amber)"></div></div></div>';
-  }
-  document.getElementById('engineB').innerHTML='<h3>Engine B · R1_FIB618（1H 訊號 + 1M 掛單）</h3>'+bb+rows+armed
-    +'<div class="cap mt16">TP '+esc((B.tp_r_levels||[]).join(' / '))+'R · BE @ '+esc(B.be_trigger_r)+'R · 時限 '+esc(B.time_stop_hours)+'H · 風險 '+(B.risk_pct!=null?(B.risk_pct*100).toFixed(1)+'%':'—')+'</div>';
+    let gatesHtml = '';
+    (eng.gates || []).forEach(g => {
+      const valStr = g.val != null ? g.val : (g.value != null ? g.value : '');
+      const okCls = g.ok ? 'y' : 'n';
+      const okText = g.ok ? '✓ 達標' : '✗ 未達';
+      gatesHtml += '<div class="gate"><span>' + esc(g.label) + (valStr ? ' <span class="muted">（' + esc(valStr) + '）</span>' : '') + '</span><span class="ok ' + okCls + '">' + okText + '</span></div>';
+    });
+
+    let trigHtml = '';
+    const tr = eng.triggers || {};
+    if (tr.pills && tr.pills.length) {
+      trigHtml += '<div class="mt16"><div class="cap" style="margin-bottom:8px">即時動態觸發門檻</div><div>';
+      tr.pills.forEach(p => {
+        trigHtml += '<span class="pill ' + (p.color || 's') + '" style="margin-right:6px;margin-bottom:6px;display:inline-block">' + esc(p.label) + '：' + esc(p.value) + '</span> ';
+      });
+      trigHtml += '</div></div>';
+    } else if (eng.next_long_px != null || eng.next_short_px != null) {
+      trigHtml += '<div class="mt16"><div class="cap" style="margin-bottom:8px">下一支 5M 觸發價位</div>'
+        + '<span class="pill g">做多 ≤ ' + n2(eng.next_long_px) + '</span> <span class="pill r">做空 ≥ ' + n2(eng.next_short_px) + '</span> '
+        + '<span class="tag ' + (eng.short_allowed === false ? 'r' : 'g') + '">' + (eng.short_allowed === false ? '做空鎖定（只做多）' : '允許做空') + '</span></div>';
+    }
+
+    let armedHtml = '';
+    const setup = tr.active_setup || (eng.status === 'armed' ? eng : null);
+    if (setup && (setup.limit_px != null || setup.edge != null)) {
+      const px = setup.limit_px != null ? setup.limit_px : setup.edge;
+      const side = setup.side === 1 || setup.dir === 1 ? '做多' : '做空';
+      const sl = setup.sl_px != null ? setup.sl_px : setup.sl_ref;
+      const rDist = setup.r_dist != null ? setup.r_dist : eng.est_r_dist;
+      armedHtml = '<div class="mt16" style="background:rgba(245,158,11,0.1);padding:12px;border-radius:8px;border:1px solid rgba(245,158,11,0.3)">'
+        + '<div class="cap" style="color:var(--amber);margin-bottom:6px">⚡ 觸發限價單等待成交（ARMED）</div>'
+        + '<div style="font-size:16px;font-weight:700">' + side + ' 限價 @ ' + n2(px) + '</div>'
+        + '<div class="kv"><span class="k">止損保護</span><span class="v num neg">' + n2(sl) + (rDist ? ' (' + rDist.toFixed(2) + ' pt)' : '') + '</span></div>'
+        + (setup.es_q != null ? '<div class="kv"><span class="k">掛單口數</span><span class="v num">' + setup.es_q + ' ES + ' + setup.mes_q + ' MES</span></div>' : '')
+        + '</div>';
+    }
+
+    const tpList = (eng.tp_r_levels || []).join(' / ');
+    const riskStr = eng.risk_pct != null ? (eng.risk_pct * 100).toFixed(1) + '%' : '—';
+    const beStr = eng.be_trigger_r != null ? ' · BE @ ' + eng.be_trigger_r + 'R' : '';
+    const footerHtml = '<div class="cap mt16">時限 ' + esc(eng.time_stop_hours || 36) + 'H · TP ' + esc(tpList) + 'R' + beStr + ' · 單筆風險 ' + riskStr + '</div>';
+
+    el.innerHTML = '<h3>' + esc(eng.label || eng.name) + '</h3>' + banner + cool + gatesHtml + trigHtml + armedHtml + footerHtml;
+  });
 }
 
 function renderPositions(){
-  const el=document.getElementById('positions');
-  const ps=D.positions||[];
-  if(!ps.length){el.innerHTML='<div class="card flatmsg">目前雙引擎均無持倉，等待訊號觸發</div>';return}
-  let html='';
-  ps.forEach(p=>{
-    const eng=p.engine==='A'?'Engine A':'Engine B';
-    const dirTag=p.side==='LONG'?'<span class="tag g">LONG 做多</span>':'<span class="tag r">SHORT 做空</span>';
-    const qty=p.qty_es+' ES + '+p.qty_mes+' MES · 共 '+p.lots_mes_eq+' MES';
-    const beCell=p.be_hit?'<div class="pcell be"><div class="lab">止損（已鎖保本）</div><div class="val" style="color:var(--sky)">'+n2(p.sl)+'</div></div>':'<div class="pcell"><div class="lab">當前止損</div><div class="val">'+n2(p.sl)+'</div></div>';
-    const cell=(lab,val,hit,extra)=>'<div class="pcell'+(hit?' hit':'')+(extra?' '+extra:'')+'"><div class="lab">'+lab+'</div><div class="val">'+val+'</div></div>';
-    // progress track
-    const lo=Math.min(p.sl,p.entry,p.tp1,p.tp2,p.tp3,D.price||p.entry), hi=Math.max(p.sl,p.entry,p.tp1,p.tp2,p.tp3,D.price||p.entry);
-    const pct=v=>hi>lo?Math.max(0,Math.min(100,(v-lo)/(hi-lo)*100)):50;
-    const track='<div class="track">'
-      +'<div class="mark" style="left:'+pct(p.sl)+'%"><i>SL '+n2(p.sl)+'</i></div>'
-      +'<div class="mark" style="left:'+pct(p.entry)+'%"><i>入場 '+n2(p.entry)+'</i></div>'
-      +(p.be_px!=null?'<div class="mark" style="left:'+pct(p.be_px)+'%"><i>BE '+n2(p.be_px)+'</i></div>':'')
-      +'<div class="mark" style="left:'+pct(p.tp1)+'%"><i>TP1</i></div>'
-      +'<div class="mark" style="left:'+pct(p.tp2)+'%"><i>TP2</i></div>'
-      +'<div class="mark" style="left:'+pct(p.tp3)+'%"><i>TP3</i></div>'
-      +(D.price!=null?'<div class="mark px" style="left:'+pct(D.price)+'%"><i>現價 '+n2(D.price)+'</i></div>':'')
-      +'</div>';
-    html+='<div class="card mb16"><div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">'
-      +'<div><span class="tag s">'+eng+'</span> '+dirTag+' <span class="cap">'+esc(p.rule||'')+' · '+qty+'</span></div>'
-      +'<div style="text-align:right"><div class="kpi num '+cls(p.unreal_usd)+'">'+money(p.unreal_usd)+'</div><div class="cap">浮動盈虧'+(p.unreal_r!=null?'（'+(p.unreal_r>0?'+':'')+p.unreal_r.toFixed(2)+'R）':'')+'</div></div></div>'
-      +'<div class="pricegrid">'
-      +cell('入場價',n2(p.entry),false)
-      +beCell
-      +cell('保本觸發價',p.be_px!=null?n2(p.be_px):'—',false)
-      +cell('TP1（'+(p.engine==='A'?'1.2':'1.8')+'R）',n2(p.tp1),p.tp1_hit)
-      +cell('TP2（'+(p.engine==='A'?'2.2':'3.2')+'R）',n2(p.tp2),p.tp2_hit)
-      +cell('TP3（'+(p.engine==='A'?'3.2':'5.5')+'R）',n2(p.tp3),false)
-      +'</div>'
-      +track
-      +'<div class="cap">Time-Stop 剩餘 '+(p.time_stop_in_min!=null?p.time_stop_in_min+' 分鐘（限 '+p.time_stop_hours+'H）':'—')+' · 入場 '+esc(p.entry_time||'')+' · '+(p.filled?'已成交':'限價單待成交')+'</div></div>';
+  const el = document.getElementById('positions');
+  const ps = D.positions || [];
+  const engines = [
+    { id: 'A', name: 'Engine A', title: 'S1 16H 箱體反彈', asset: 'MES / ES' },
+    { id: 'B', name: 'Engine B', title: 'S2 日線恐慌反彈', asset: 'MES / ES' }
+  ];
+
+  let html = '<div class="grid2">';
+  engines.forEach(e => {
+    const p = ps.find(x => x.engine === e.id);
+    if (!p) {
+      html += '<div class="card">'
+        + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">'
+        + '<div><span class="tag s">' + e.name + '</span> <b>' + e.title + '</b></div>'
+        + '<span class="tag s" style="opacity:0.85">標的: ' + e.asset + '</span>'
+        + '</div>'
+        + '<div class="flatmsg" style="padding:28px 16px;text-align:center;background:rgba(255,255,255,0.02);border-radius:10px;border:1px dashed var(--border);">'
+        + '<div style="font-size:16px;font-weight:600;color:var(--mut);margin-bottom:6px;">⚪ 目前無持倉 (FLAT)</div>'
+        + '<div class="cap">等待 5M/1H 訊號觸發 · 10 MES 自動轉 1 ES</div>'
+        + '</div>'
+        + '</div>';
+    } else {
+      const dirTag = p.side === 'LONG' ? '<span class="tag g">LONG 做多</span>' : '<span class="tag r">SHORT 做空</span>';
+      const qty = p.qty_es + ' ES + ' + p.qty_mes + ' MES · 共 ' + p.lots_mes_eq + ' MES';
+      const beCell = p.be_hit ? '<div class="pcell be"><div class="lab">止損（已鎖保本）</div><div class="val" style="color:var(--sky)">' + n2(p.sl) + '</div></div>' : '<div class="pcell"><div class="lab">當前止損</div><div class="val">' + n2(p.sl) + '</div></div>';
+      const cell = (lab, val, hit, extra) => '<div class="pcell' + (hit ? ' hit' : '') + (extra ? ' ' + extra : '') + '"><div class="lab">' + lab + '</div><div class="val">' + val + '</div></div>';
+
+      const lo = Math.min(p.sl, p.entry, p.tp1, p.tp2, p.tp3, D.price || p.entry);
+      const hi = Math.max(p.sl, p.entry, p.tp1, p.tp2, p.tp3, D.price || p.entry);
+      const pct = v => hi > lo ? Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100)) : 50;
+      const track = '<div class="track">'
+        + '<div class="mark" style="left:' + pct(p.sl) + '%"><i>SL ' + n2(p.sl) + '</i></div>'
+        + '<div class="mark" style="left:' + pct(p.entry) + '%"><i>入場 ' + n2(p.entry) + '</i></div>'
+        + (p.be_px != null ? '<div class="mark" style="left:' + pct(p.be_px) + '%"><i>BE ' + n2(p.be_px) + '</i></div>' : '')
+        + '<div class="mark" style="left:' + pct(p.tp1) + '%"><i>TP1</i></div>'
+        + '<div class="mark" style="left:' + pct(p.tp2) + '%"><i>TP2</i></div>'
+        + '<div class="mark" style="left:' + pct(p.tp3) + '%"><i>TP3</i></div>'
+        + (D.price != null ? '<div class="mark px" style="left:' + pct(D.price) + '%"><i>現價 ' + n2(D.price) + '</i></div>' : '')
+        + '</div>';
+
+      html += '<div class="card">'
+        + '<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:12px;">'
+        + '<div><span class="tag s">' + e.name + '</span> ' + dirTag + ' <span class="cap">' + esc(p.rule || e.title) + ' · ' + qty + '</span></div>'
+        + '<div style="text-align:right"><div class="kpi num ' + cls(p.unreal_usd) + '">' + money(p.unreal_usd) + '</div><div class="cap">浮動盈虧' + (p.unreal_r != null ? '（' + (p.unreal_r > 0 ? '+' : '') + p.unreal_r.toFixed(2) + 'R）' : '') + '</div></div>'
+        + '</div>'
+        + '<div class="pricegrid">'
+        + cell('入場價', n2(p.entry), false)
+        + beCell
+        + cell('保本觸發價', p.be_px != null ? n2(p.be_px) : '—', false)
+        + cell('TP1（' + (e.id === 'A' ? '1.5' : '1.5') + 'R）', n2(p.tp1), p.tp1_hit)
+        + cell('TP2（' + (e.id === 'A' ? '3.0' : '3.0') + 'R）', n2(p.tp2), p.tp2_hit)
+        + cell('TP3（' + (e.id === 'A' ? '5.5' : '5.5') + 'R）', n2(p.tp3), false)
+        + '</div>'
+        + track
+        + '<div class="cap" style="margin-top:12px;">Time-Stop 剩餘 ' + (p.time_stop_in_min != null ? p.time_stop_in_min + ' 分鐘（限 ' + p.time_stop_hours + 'H）' : '—') + ' · 入場 ' + esc(p.entry_time || '') + ' · ' + (p.filled ? '已成交' : '限價單待成交') + '</div>'
+        + '</div>';
+    }
   });
-  el.innerHTML=html;
+  html += '</div>';
+  el.innerHTML = html;
 }
 
 function renderShadows(){
   const rows=[];
   const lr=D.live_row;
-  if(lr)rows.push({strategy:'V16.0_DUAL',mode:'LIVE',equity:lr.equity,init_equity:null,total_ret_pct:lr.total_ret_pct,daily_pnl:lr.daily_pnl,monthly_pnl:null,mdd_pct:lr.mdd_pct,trades:lr.trades,wr_pct:lr.wr_pct,pf:lr.pf,open_pos:lr.open_pos,recent:[]});
+  const stratName = (D.meta && D.meta.strategy_name) ? D.meta.strategy_name : 'LIVE_HUB';
+  if(lr)rows.push({strategy:stratName,mode:'LIVE',equity:lr.equity,init_equity:null,total_ret_pct:lr.total_ret_pct,daily_pnl:lr.daily_pnl,monthly_pnl:null,mdd_pct:lr.mdd_pct,trades:lr.trades,wr_pct:lr.wr_pct,pf:lr.pf,open_pos:lr.open_pos,recent:[]});
   (D.shadows||[]).forEach(s=>rows.push(s));
   let h='<thead><tr><th>策略 / 狀態</th><th class="num">淨值</th><th class="num">勝率 / PF</th><th class="num">最大回撤</th><th class="num">今日 / 本月盈虧</th><th></th></tr></thead><tbody>';
   rows.forEach((r,i)=>{
     const live=r.mode==='LIVE';
-    const name=live?'V16.0_DUAL（實盤）':r.strategy+'（影子）';
+    let name = '';
+    if (live) {
+      name = (r.rank ? '#' + r.rank + ' ' : '#1 ') + (r.name || r.strategy) + '（實盤）';
+    } else {
+      name = (r.rank ? '#' + r.rank + ' ' : '') + (r.name || r.strategy) + '（影子）';
+    }
     const init=r.init_equity!=null?'<div class="cap">起算 $'+n0(r.init_equity)+(r.init_equity_source==='unknown'?'（起算未知）':'')+'</div>':'';
     const m=r.monthly_pnl!=null?'<br><span class="'+cls(r.monthly_pnl)+'">'+money(r.monthly_pnl)+'</span>':'';
     const exp=(r.recent&&r.recent.length)?'<button class="btn" onclick="toggleShadow('+i+')">展開近 5 筆</button>':'';
@@ -576,7 +762,134 @@ function showDay(ds){
   (info.trades||[]).forEach(t=>{h+='<div class="small">'+esc(t.timestamp||'')+' · '+esc(t.direction||'')+' '+esc(t.contracts||'')+' · '+esc(t.open_price||'')+' → '+esc(t.close_price||'')+' · <span class="'+cls(t.pnl_usd)+'">'+money(t.pnl_usd)+'</span></div>'});
   el.innerHTML=h;
 }
+
+// 區域摺疊 / 展開邏輯
+function getCollapsedBlocks(){
+  try{return JSON.parse(localStorage.getItem('collapsed_blocks')||'[]')}catch(e){return []}
+}
+function setCollapsedBlocks(arr){
+  try{localStorage.setItem('collapsed_blocks', JSON.stringify(arr))}catch(e){}
+}
+function toggleBlock(id){
+  const el = document.getElementById(id);
+  if(!el)return;
+  el.classList.toggle('collapsed');
+  let arr = getCollapsedBlocks();
+  if(el.classList.contains('collapsed')){
+    if(!arr.includes(id)) arr.push(id);
+  } else {
+    arr = arr.filter(x => x !== id);
+  }
+  setCollapsedBlocks(arr);
+}
+function toggleAllBlocks(){
+  const blocks = document.querySelectorAll('section.block');
+  const allCollapsed = Array.from(blocks).every(b => b.classList.contains('collapsed'));
+  const targetState = !allCollapsed;
+  const arr = [];
+  blocks.forEach(b => {
+    if(targetState){
+      b.classList.add('collapsed');
+      arr.push(b.id);
+    } else {
+      b.classList.remove('collapsed');
+    }
+  });
+  setCollapsedBlocks(arr);
+}
+function restoreCollapsedBlocks(){
+  const arr = getCollapsedBlocks();
+  arr.forEach(id => {
+    const el = document.getElementById(id);
+    if(el) el.classList.add('collapsed');
+  });
+}
+
+// 系統控制與重啟彈窗邏輯
+function openSystemControlModal(){
+  const m = document.getElementById('systemControlModal');
+  if(!m)return;
+  m.style.display = 'flex';
+  const pin = localStorage.getItem('access_pin') || '';
+  const pinInp = document.getElementById('ctrlPinInput');
+  if(pinInp){
+    pinInp.value = pin;
+    document.getElementById('ctrlPinStatus').textContent = pin ? '✅ 已載入已儲存之 PIN 碼' : '⚠️ 請輸入 PIN 碼以取得控制權限';
+  }
+  const resBox = document.getElementById('ctrlResultMsg');
+  if(resBox) resBox.style.display = 'none';
+}
+function closeSystemControlModal(){
+  const m = document.getElementById('systemControlModal');
+  if(m) m.style.display = 'none';
+}
+function saveCtrlPin(){
+  const pinInp = document.getElementById('ctrlPinInput');
+  if(!pinInp)return;
+  const val = pinInp.value.trim();
+  if(val){
+    localStorage.setItem('access_pin', val);
+    document.getElementById('ctrlPinStatus').textContent = '✅ PIN 碼已儲存於瀏覽器';
+  } else {
+    localStorage.removeItem('access_pin');
+    document.getElementById('ctrlPinStatus').textContent = '已清除 PIN 碼';
+  }
+}
+function getAuthPin(){
+  const pinInp = document.getElementById('ctrlPinInput');
+  return (pinInp && pinInp.value.trim()) || localStorage.getItem('access_pin') || '';
+}
+async function executeSystemAction(action){
+  const pin = getAuthPin();
+  if(!pin){
+    alert('請先輸入管理員安全 PIN 碼！');
+    const pinInp = document.getElementById('ctrlPinInput');
+    if(pinInp) pinInp.focus();
+    return;
+  }
+  const resBox = document.getElementById('ctrlResultMsg');
+  resBox.style.display = 'block';
+  resBox.style.background = 'rgba(56,189,248,0.1)';
+  resBox.style.border = '1px solid var(--sky)';
+  resBox.style.color = '#fff';
+  resBox.innerHTML = '⏳ 正在發送控制指令並等待系統執行，請稍候...';
+
+  try{
+    const resp = await fetch('/api/system/control', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Access-PIN': pin
+      },
+      body: JSON.stringify({ action: action, pin: pin })
+    });
+    const data = await resp.json();
+    if(resp.ok && data.status === 'ok'){
+      resBox.style.background = 'rgba(16,185,129,0.15)';
+      resBox.style.border = '1px solid var(--green)';
+      resBox.style.color = '#6ee7b7';
+      resBox.innerHTML = `✅ 執行成功：${data.message || '指令已成功派發'}`;
+      setTimeout(() => loadAll(), 3000);
+    } else {
+      resBox.style.background = 'rgba(239,68,68,0.15)';
+      resBox.style.border = '1px solid var(--red)';
+      resBox.style.color = '#fca5a5';
+      resBox.innerHTML = `❌ 執行失敗：${data.message || '發生未預期錯誤'}`;
+    }
+  }catch(err){
+    resBox.style.background = 'rgba(239,68,68,0.15)';
+    resBox.style.border = '1px solid var(--red)';
+    resBox.style.color = '#fca5a5';
+    resBox.innerHTML = `❌ 連線中斷或伺服器重啟中: ${err.message}`;
+  }
+}
+function confirmRebootVM(){
+  if(confirm('⚠️ 警告：即將重啟整台雲端主機 (VM Reboot)！\n\n主機將斷開連線約 1 至 2 分鐘，開機完成後系統守護將自動恢復。\n\n確認要繼續重開機嗎？')){
+    executeSystemAction('reboot_vm');
+  }
+}
 loadAll();
+restoreCollapsedBlocks();
 </script>
 </body>
 </html>

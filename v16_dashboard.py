@@ -334,29 +334,52 @@ def _pos_view(pos, e_cfg, price):
     if not pos:
         return None
     try:
-        tp_r = list(e_cfg.get("tp_r_levels") or [])
-        be_r = float(e_cfg.get("be_trigger_r") or 0.0)
+        tp_r = list(e_cfg.get("tp_r_levels") or [1.5, 3.0, 5.5])
+        be_r = float(e_cfg.get("be_trigger_r") or 1.5)
         entry = float(pos["entry"])
         side = int(pos["side"])
-        tp1 = float(pos["tp1"])
-        r = abs(tp1 - entry) / float(tp_r[0]) if tp_r and float(tp_r[0]) else 0.0
+        tp1 = float(pos.get("tp1") or 0.0)
+        
+        # Check if R distance is explicitly recorded in pos (e.g. V9.13)
+        if pos.get("r") is not None and float(pos["r"]) > 0:
+            r = float(pos["r"])
+        elif tp1 > 0 and tp_r and float(tp_r[0]) > 0:
+            r = abs(tp1 - entry) / float(tp_r[0])
+        else:
+            r = 0.0
+
         be_px = round(entry + side * be_r * r, 2) if r > 0 else None
-        lots = int(pos.get("qty_es") or 0) * 10 + int(pos.get("qty_mes") or 0)
-        unreal = float(pos.get("unreal_usd") or 0.0)
-        unreal_r = round(unreal / (r * lots * 5.0), 2) if r > 0 and lots > 0 else None
+        
+        # Quantity calculation handling both ES/MES and remaining positions
+        lots = int(pos.get("lots_mes_eq") or 0)
+        if lots <= 0:
+            es = int(pos.get("qty_es") or pos.get("rem_es") or pos.get("init_es") or 0)
+            mes = int(pos.get("qty_mes") or pos.get("rem_mes") or pos.get("init_mes") or 0)
+            lots = es * 10 + mes
+        
+        # Unrealized PnL calculation with live price fallback
+        if pos.get("unreal_usd") is not None:
+            unreal = float(pos["unreal_usd"])
+        elif price is not None and entry > 0 and lots > 0:
+            unreal = round((float(price) - entry) * side * lots * 5.0, 2)
+        else:
+            unreal = 0.0
+
+        unreal_r = round(unreal / (r * lots * 5.0), 2) if (r > 0 and lots > 0) else None
     except Exception:
-        be_px, r, lots, unreal_r = None, 0.0, 0, None
+        be_px, r, lots, unreal_r, unreal = None, 0.0, 0, None, 0.0
+
     return {
         "rule": pos.get("rule"),
         "side": "LONG" if int(pos.get("side") or 0) > 0 else "SHORT",
         "side_n": int(pos.get("side") or 0),
         "entry": pos.get("entry"),
-        "qty_es": pos.get("qty_es"),
-        "qty_mes": pos.get("qty_mes"),
+        "qty_es": pos.get("qty_es") or pos.get("rem_es") or (lots // 10),
+        "qty_mes": pos.get("qty_mes") or pos.get("rem_mes") or (lots % 10),
         "lots_mes_eq": lots,
         "sl": pos.get("sl"),
         "be_px": be_px,
-        "be_trigger_r": e_cfg.get("be_trigger_r"),
+        "be_trigger_r": e_cfg.get("be_trigger_r") or 1.5,
         "tp1": pos.get("tp1"),
         "tp2": pos.get("tp2"),
         "tp3": pos.get("tp3"),
@@ -365,11 +388,264 @@ def _pos_view(pos, e_cfg, price):
         "be_hit": bool(pos.get("be_hit")),
         "entry_time": pos.get("entry_time"),
         "time_stop_in_min": pos.get("time_stop_in_min"),
-        "time_stop_hours": e_cfg.get("time_stop_hours"),
-        "unreal_usd": pos.get("unreal_usd"),
+        "time_stop_hours": e_cfg.get("time_stop_hours") or 36.0,
+        "unreal_usd": unreal,
         "unreal_r": unreal_r,
         "r_dist": round(r, 2) if r else None,
-        "filled": bool(pos.get("filled")),
+        "filled": bool(pos.get("filled", True)),
+    }
+
+
+def _load_active_config(base_dir, tele):
+    """Dynamically determine and load the active strategy configuration.
+
+    Prefers V9.13 Champion Hub config when running V9.13, falls back to V16
+    or any available configuration file on the system.
+    """
+    strat = str((tele or {}).get("strategy") or "").upper()
+    v913_cfg_path = _resolve(base_dir, "v9_13_hub_config.json")
+    v16_cfg_path = _resolve(base_dir, "v16_0_dual_config.json")
+
+    # Prefer V9.13 if indicated by telemetry or if only V9.13 config exists
+    prefer_v913 = ("V9" in strat or "9.13" in strat) or (os.path.exists(v913_cfg_path) and not os.path.exists(v16_cfg_path))
+
+    if prefer_v913:
+        cfg, cfg_ok = _read_json(v913_cfg_path)
+        deploy, _ = _read_json(_resolve(base_dir, "v9_13_hub_config.deploy.json"))
+        source_name = "v9_13_hub_config.json"
+        if not isinstance(cfg, dict):
+            cfg, cfg_ok = _read_json(v16_cfg_path)
+            deploy, _ = _read_json(_resolve(base_dir, "v16_0_dual_config.deploy.json"))
+            source_name = "v16_0_dual_config.json"
+    else:
+        cfg, cfg_ok = _read_json(v16_cfg_path)
+        deploy, _ = _read_json(_resolve(base_dir, "v16_0_dual_config.deploy.json"))
+        source_name = "v16_0_dual_config.json"
+        if not isinstance(cfg, dict):
+            cfg, cfg_ok = _read_json(v913_cfg_path)
+            deploy, _ = _read_json(_resolve(base_dir, "v9_13_hub_config.deploy.json"))
+            source_name = "v9_13_hub_config.json"
+
+    if not isinstance(cfg, dict):
+        cfg = {}
+    if not isinstance(deploy, dict):
+        deploy = {}
+    return cfg, deploy, cfg_ok, source_name
+
+
+def _engine_v913_a_view(cfg, tele, state, now_et):
+    """Build dynamic decision matrix for V9.13 Engine A: S1_16H_BOX_BOUNCE."""
+    ea = cfg.get("engine_a_s1box") or {}
+    b1h = (tele or {}).get("bar_1h") or {}
+    gates_data = (tele or {}).get("gates") or {}
+    active_setups = (tele or {}).get("active_setups") or {}
+    setup_a = active_setups.get("A") or (state or {}).get("active_setup_a")
+    open_pos = ((tele or {}).get("open_positions") or {}).get("A") or (state or {}).get("pos_a")
+
+    atr = float(b1h.get("atr") or 0.0)
+    adx = float(b1h.get("adx") or 0.0)
+    box16 = float(b1h.get("box16") or 0.0)
+    bl16 = float(b1h.get("bl16") or 0.0)
+    bh16 = float(b1h.get("bh16") or 0.0)
+    is_asia = bool(b1h.get("is_asia", now_et.hour in {18, 19, 20, 21, 22, 23, 0, 1, 2}))
+    is_golden = (now_et.hour > 9 or (now_et.hour == 9 and now_et.minute >= 30)) and now_et.hour < 16
+    min_sl_pts = 7.0 if is_golden else 5.5
+
+    adx_max = float(ea.get("adx_max") or 22.0)
+    min_box_atr = float(ea.get("min_box_width_atr") or 2.5)
+
+    gate_adx_ok = (adx <= adx_max) if adx > 0 else False
+    gate_box_ok = (box16 >= min_box_atr * atr) if (atr > 0 and box16 > 0) else False
+
+    gates = [
+        {
+            "name": "adx_regime",
+            "label": "震盪 ADX 濾網 (≤ %.1f)" % adx_max,
+            "ok": gate_adx_ok,
+            "val": ("ADX %.2f" % adx) if adx > 0 else "計算中",
+            "value": ("ADX %.2f" % adx) if adx > 0 else "計算中",
+            "threshold": "≤ %.1f" % adx_max,
+        },
+        {
+            "name": "box_width",
+            "label": "箱體寬度 (≥ %.1f×ATR)" % min_box_atr,
+            "ok": gate_box_ok,
+            "val": ("%.2f pt (%.2f×ATR)" % (box16, (box16 / atr if atr > 0 else 0.0))) if box16 > 0 else "計算中",
+            "value": ("%.2f pt (%.2f×ATR)" % (box16, (box16 / atr if atr > 0 else 0.0))) if box16 > 0 else "計算中",
+            "threshold": ("≥ %.2f pt" % (min_box_atr * atr)) if atr > 0 else "≥ 2.5×ATR",
+        },
+        {
+            "name": "session_asia",
+            "label": "時段風控 (亞洲盤 18:00-02:00 禁做空)",
+            "ok": not is_asia,
+            "val": "亞洲盤 (禁做空)" if is_asia else "歐美盤 (多空全開)",
+            "value": "亞洲盤 (禁做空)" if is_asia else "歐美盤 (多空全開)",
+            "threshold": "非亞洲盤允許做空",
+        },
+        {
+            "name": "spread_sl",
+            "label": "時段底線止損 (黃金 7.0pt / 平時 5.5pt)",
+            "ok": True,
+            "val": "黃金時段 7.0 pt" if is_golden else "離峰時段 5.5 pt",
+            "value": "黃金時段 7.0 pt" if is_golden else "離峰時段 5.5 pt",
+            "threshold": "≥ %.1f pt" % min_sl_pts,
+        },
+    ]
+
+    status = "scanning"
+    if gates_data.get("breaker_halted"):
+        status = "breaker_halted"
+    elif open_pos:
+        status = "in_position"
+    elif setup_a:
+        status = "armed"
+    elif gate_adx_ok and gate_box_ok:
+        status = "active"
+    else:
+        status = "dormant"
+
+    triggers = {
+        "long_trigger_px": round(bl16, 2) if bl16 > 0 else None,
+        "short_trigger_px": round(bh16, 2) if (bh16 > 0 and not is_asia) else None,
+        "short_allowed": not is_asia,
+        "box_low": round(bl16, 2) if bl16 > 0 else None,
+        "box_high": round(bh16, 2) if bh16 > 0 else None,
+        "box_width_pts": round(box16, 2) if box16 > 0 else None,
+        "box_width_atr": round(box16 / atr, 2) if atr > 0 else None,
+        "active_setup": setup_a,
+        "pills": [
+            {"label": "箱底做多", "value": ("≤ %.2f" % bl16) if bl16 > 0 else "計算中", "color": "g"},
+            {"label": "箱頂做空", "value": (("≥ %.2f" % bh16) if not is_asia else "亞盤禁空鎖定") if bh16 > 0 else "計算中", "color": "r" if not is_asia else "n"},
+            {"label": "箱體寬度", "value": ("%.2f pt (%.1f×ATR)" % (box16, box16 / atr if atr > 0 else 0)) if box16 > 0 else "—", "color": "s"},
+        ]
+    }
+
+    return {
+        "id": "engine_a_s1box",
+        "engine": "A",
+        "name": ea.get("name", "S1_16H_BOX_BOUNCE"),
+        "label": "Engine A · S1 16H箱體邊界反彈",
+        "tf": "1H 箱體 + 1M 觸碰",
+        "signal_tf_minutes": ea.get("signal_tf_minutes", 60),
+        "session_et": "24H 全天候 (亞盤禁空)",
+        "active_hours_et": list(range(24)),
+        "enabled": bool(ea.get("enabled", True)),
+        "status": status,
+        "gates": gates,
+        "triggers": triggers,
+        "tp_r_levels": ea.get("tp_r_levels") or [1.5, 3.0, 5.5],
+        "be_trigger_r": 1.5,
+        "be_offset_pts": 0.75,
+        "min_sl_pts": min_sl_pts,
+        "risk_pct": ea.get("risk_pct", 0.025),
+        "time_stop_hours": ea.get("time_stop_hours", 36.0),
+        "next_long_px": triggers["long_trigger_px"],
+        "next_short_px": triggers["short_trigger_px"],
+        "short_allowed": triggers["short_allowed"],
+    }
+
+
+def _engine_v913_b_view(cfg, tele, state, now_et):
+    """Build dynamic decision matrix for V9.13 Engine B: S2_DAILY_BULL_PANIC_BOUNCE."""
+    eb = cfg.get("engine_b_s2panic") or {}
+    b1h = (tele or {}).get("bar_1h") or {}
+    gates_data = (tele or {}).get("gates") or {}
+    active_setups = (tele or {}).get("active_setups") or {}
+    setup_b = active_setups.get("B") or (state or {}).get("active_setup_b")
+    open_pos = ((tele or {}).get("open_positions") or {}).get("B") or (state or {}).get("pos_b")
+
+    adx = float(b1h.get("adx") or 0.0)
+    rsi2 = float(b1h.get("rsi2") or 50.0)
+    cpos = float(b1h.get("cpos") or 0.5)
+    bull_1d = bool(b1h.get("bull_1d_ema50", True))
+    is_golden = (now_et.hour > 9 or (now_et.hour == 9 and now_et.minute >= 30)) and now_et.hour < 16
+    min_sl_pts = 7.0 if is_golden else 5.5
+
+    rsi2_max = float(eb.get("rsi2_max") or 6.0)
+    min_adx = float(eb.get("min_adx") or 15.0)
+    min_cpos = float(eb.get("min_cpos") or 0.55)
+
+    gate_bull_ok = bull_1d
+    gate_rsi2_ok = (rsi2 <= rsi2_max)
+    gate_adx_ok = (adx >= min_adx) if adx > 0 else False
+    gate_cpos_ok = (cpos >= min_cpos)
+
+    gates = [
+        {
+            "name": "daily_bull_ema50",
+            "label": "大局牛市 (Daily Close > EMA50)",
+            "ok": gate_bull_ok,
+            "val": "多頭趨勢 (Close > EMA50)" if gate_bull_ok else "空頭趨勢 (禁開多)",
+            "value": "多頭趨勢 (Close > EMA50)" if gate_bull_ok else "空頭趨勢 (禁開多)",
+            "threshold": "> EMA50",
+        },
+        {
+            "name": "rsi2_panic",
+            "label": "1H 極度恐慌 RSI(2) (≤ %.1f)" % rsi2_max,
+            "ok": gate_rsi2_ok,
+            "val": "RSI2 %.2f" % rsi2,
+            "value": "RSI2 %.2f" % rsi2,
+            "threshold": "≤ %.1f" % rsi2_max,
+        },
+        {
+            "name": "adx_trend",
+            "label": "動能強度 1H ADX (≥ %.1f)" % min_adx,
+            "ok": gate_adx_ok,
+            "val": ("ADX %.2f" % adx) if adx > 0 else "計算中",
+            "value": ("ADX %.2f" % adx) if adx > 0 else "計算中",
+            "threshold": "≥ %.1f" % min_adx,
+        },
+        {
+            "name": "cpos_hammer",
+            "label": "長下影探底回升 CPOS (≥ %.2f)" % min_cpos,
+            "ok": gate_cpos_ok,
+            "val": "CPOS %.2f" % cpos,
+            "value": "CPOS %.2f" % cpos,
+            "threshold": "≥ %.2f" % min_cpos,
+        },
+    ]
+
+    status = "scanning"
+    if gates_data.get("breaker_halted"):
+        status = "breaker_halted"
+    elif open_pos:
+        status = "in_position"
+    elif setup_b:
+        status = "armed"
+    elif gate_bull_ok and gate_rsi2_ok and gate_adx_ok and gate_cpos_ok:
+        status = "active"
+    else:
+        status = "dormant"
+
+    triggers = {
+        "mode": "LONG_ONLY_ON_PANIC_REVERSAL",
+        "active_setup": setup_b,
+        "pills": [
+            {"label": "策略方向", "value": "LONG ONLY 只做多", "color": "g"},
+            {"label": "恐慌門檻", "value": "RSI(2) ≤ %.1f" % rsi2_max, "color": "a"},
+            {"label": "探底收盤要求", "value": "CPOS ≥ %.2f" % min_cpos, "color": "s"},
+        ]
+    }
+
+    return {
+        "id": "engine_b_s2panic",
+        "engine": "B",
+        "name": eb.get("name", "S2_DAILY_BULL_PANIC_BOUNCE"),
+        "label": "Engine B · S2 日線牛市恐慌反彈",
+        "tf": "1H 恐慌反轉 + 1M 進場",
+        "signal_tf_minutes": eb.get("signal_tf_minutes", 60),
+        "session_et": "24H 全天候 (只做多)",
+        "active_hours_et": list(range(24)),
+        "enabled": bool(eb.get("enabled", True)),
+        "status": status,
+        "gates": gates,
+        "triggers": triggers,
+        "tp_r_levels": eb.get("tp_r_levels") or [1.5, 3.0, 5.5],
+        "be_trigger_r": 1.5,
+        "be_offset_pts": 0.75,
+        "min_sl_pts": min_sl_pts,
+        "risk_pct": eb.get("risk_pct", 0.025),
+        "time_stop_hours": eb.get("time_stop_hours", 36.0),
     }
 
 
@@ -461,6 +737,17 @@ def _engine_a_view(cfg, tele, now_et):
                 view[out] = max(0, int((dt - now_et).total_seconds() // 60))
     if gates.get("breaker_halted"):
         view["status"] = "breaker_halted"
+
+    view["triggers"] = {
+        "long_trigger_px": view.get("next_long_px"),
+        "short_trigger_px": view.get("next_short_px"),
+        "short_allowed": view.get("short_allowed"),
+        "pills": [
+            {"label": "做多觸發", "value": ("≤ %.2f" % view["next_long_px"]) if view.get("next_long_px") else "—", "color": "g"},
+            {"label": "做空觸發", "value": (("≥ %.2f" % view["next_short_px"]) if view.get("short_allowed") else "做空鎖定") if view.get("next_short_px") else "—", "color": "r" if view.get("short_allowed") else "n"},
+            {"label": "做空權限", "value": "允許做空" if view.get("short_allowed") else "做空鎖定（只做多）", "color": "g" if view.get("short_allowed") else "r"},
+        ]
+    }
     return view
 
 
@@ -511,6 +798,8 @@ def _engine_b_view(cfg, tele, state, equity, throttle, now_et):
         "est_es": None,
         "est_mes": None,
         "est_r_dist": None,
+        "gates": [],
+        "triggers": {},
     }
     if status == "armed" and view["edge"] is not None and view["sl_ref"] is not None:
         try:
@@ -530,6 +819,28 @@ def _engine_b_view(cfg, tele, state, equity, throttle, now_et):
                 view["est_mes"] = lots % 10
         except Exception:
             pass
+
+    # Populate fallback gates and triggers for schema compliance
+    piv_str = ("高 %.2f / 低 %.2f" % (view["pivot_high"], view["pivot_low"])) if (view["pivot_high"] and view["pivot_low"]) else "掃描中"
+    brk_ok = bool(view.get("break_1h_ok"))
+    brk_str = "已破前 1H 極值 ✓" if brk_ok else "等待 1H 轉折破位"
+    ret_pct = view.get("retracement_pct")
+    ret_ok = bool(ret_pct is not None and 50.0 <= ret_pct <= 72.0)
+    ret_str = ("%.1f%%" % ret_pct) if ret_pct is not None else "待觸發 (50%-72%)"
+
+    view["gates"] = [
+        {"name": "pivot", "label": "最近因果樞軸 (L=3, R=3)", "ok": view["pivot_high"] is not None, "val": piv_str, "value": piv_str},
+        {"name": "break_1h", "label": "1H 轉折破位啟用 5M 確認", "ok": brk_ok, "val": brk_str, "value": brk_str},
+        {"name": "retracement", "label": "浪幅回調比例 (50% – 72%)", "ok": ret_ok, "val": ret_str, "value": ret_str},
+    ]
+    view["triggers"] = {
+        "edge": view.get("edge"),
+        "sl_ref": view.get("sl_ref"),
+        "pills": [
+            {"label": "樞軸狀態", "value": piv_str, "color": "s"},
+            {"label": "回調比例", "value": ret_str, "color": "a" if ret_ok else "n"},
+        ]
+    }
     return view
 
 
@@ -537,15 +848,11 @@ def build_dashboard_payload(base_dir, query=None, merged=None):
     """Build the single /api/dashboard payload from hub files in base_dir."""
     query = query or {}
     now_et = _et_now()
-    cfg, cfg_ok = _read_json(_resolve(base_dir, "v16_0_dual_config.json"))
-    if not isinstance(cfg, dict):
-        cfg = {}
-    deploy, _ = _read_json(_resolve(base_dir, "v16_0_dual_config.deploy.json"))
-    if not isinstance(deploy, dict):
-        deploy = {}
     tele, tele_ok = _read_json(_resolve(base_dir, "v16_telemetry.json"))
     if not isinstance(tele, dict):
         tele = {}
+
+    cfg, deploy, cfg_ok, config_source = _load_active_config(base_dir, tele)
     conn, _ = _read_json(_resolve(base_dir, "v16_connection_status.json"))
     if not isinstance(conn, dict):
         conn = {}
@@ -553,10 +860,19 @@ def build_dashboard_payload(base_dir, query=None, merged=None):
     if not isinstance(state, dict):
         state = {}
     lb, _ = _read_json(_resolve(base_dir, "v16_leaderboard.json"))
-    if not isinstance(lb, list):
+    if isinstance(lb, dict):
+        lb = [lb]
+    elif not isinstance(lb, list):
         lb = []
     shadow_lb, _ = _read_json(_resolve(base_dir, "shadow_leaderboard.json"))
-    if not isinstance(shadow_lb, list):
+    if isinstance(shadow_lb, dict):
+        if "leaderboard" in shadow_lb and isinstance(shadow_lb["leaderboard"], list):
+            shadow_lb = shadow_lb["leaderboard"]
+        elif "shadows" in shadow_lb and isinstance(shadow_lb["shadows"], list):
+            shadow_lb = shadow_lb["shadows"]
+        else:
+            shadow_lb = [shadow_lb]
+    elif not isinstance(shadow_lb, list):
         shadow_lb = []
     shadow_state, _ = _read_json(_resolve(base_dir, "shadow_state.json"))
     if not isinstance(shadow_state, dict):
@@ -573,7 +889,7 @@ def build_dashboard_payload(base_dir, query=None, merged=None):
         "shadow_leaderboard": bool(shadow_lb),
         "trades_csv": os.path.exists(_resolve(base_dir, "v16_0_dual_trades.csv")),
     }
-    hub_live = tele_ok and bool(tele.get("bar_5m"))
+    hub_live = tele_ok and bool(tele.get("bar_5m") or tele.get("bar_1m") or tele.get("price"))
 
     # ---- connection / staleness
     # data_age_s measures the telemetry FILE's freshness (updated_at_et,
@@ -598,8 +914,25 @@ def build_dashboard_payload(base_dir, query=None, merged=None):
         last_1m_et = bar_5m_dt.replace(second=0, microsecond=0).isoformat()
     if bar_5m_dt:
         last_1h_et = bar_5m_dt.replace(minute=0, second=0, microsecond=0).isoformat()
-    gw = conn.get("gateway") or {}
-    acct_conn = conn.get("paper_account") or {}
+    gw = conn.get("gateway")
+    if not isinstance(gw, dict):
+        is_conn = bool(conn.get("connected"))
+        gw = {
+            "host": conn.get("host", "127.0.0.1"),
+            "port": conn.get("port", (deploy.get("ibkr") or {}).get("port", 4004)),
+            "connected": is_conn,
+            "connected_since_et": conn.get("connected_since"),
+            "last_disconnect_at_et": conn.get("last_disconnect_at"),
+            "disconnect_count": conn.get("disconnect_count", 0),
+            "last_error": conn.get("last_error"),
+        }
+        acct_conn = {
+            "connected": is_conn,
+            "account_id": conn.get("account_id") or (deploy.get("ibkr") or {}).get("account_id") or "",
+            "equity_usd": conn.get("last_equity_usd"),
+        }
+    else:
+        acct_conn = conn.get("paper_account") or {}
     price = tele.get("price")
     front = _front_contract(now_et, roll_days=int((cfg.get("ibkr") or {}).get("roll_days_before_expiry") or 5))
 
@@ -608,6 +941,8 @@ def build_dashboard_payload(base_dir, query=None, merged=None):
     live = tele.get("live") or {}
     gates = tele.get("gates") or {}
     equity = live.get("equity")
+    if equity is None:
+        equity = tele.get("equity")
     if equity is None:
         equity = acct_conn.get("equity_usd")
     peak = state.get("peak_equity")
@@ -640,12 +975,18 @@ def build_dashboard_payload(base_dir, query=None, merged=None):
     init_eq = state.get("init_equity") or (cfg.get("verified_1m_metrics") or {}).get("initial_equity_usd") or 30000.0
     analytics = pnl_analytics(trades, init_eq)
 
-    # ---- positions
-    ea = cfg.get("engine_a_v1525") or {}
-    eb = cfg.get("engine_b_pa1h") or {}
+    # ---- positions & active strategy detection
+    ea = cfg.get("engine_a_s1box") or cfg.get("engine_a_v1525") or {}
+    eb = cfg.get("engine_b_s2panic") or cfg.get("engine_b_pa1h") or {}
+    is_v913 = ("engine_a_s1box" in cfg or "engine_b_s2panic" in cfg or "V9" in cfg.get("strategy_name", "") or "9.13" in cfg.get("strategy_name", "") or "V9" in tele.get("strategy", ""))
+
+    open_pos_dict = tele.get("open_positions") or {}
+    pos_a_raw = open_pos_dict.get("A") or live.get("pos_a") or state.get("pos_a")
+    pos_b_raw = open_pos_dict.get("B") or live.get("pos_b") or state.get("pos_b")
+
     positions = []
-    for key, e_cfg, eng in (("pos_a", ea, "A"), ("pos_b", eb, "B")):
-        pv = _pos_view(live.get(key), e_cfg, price)
+    for pos_raw, e_cfg, eng in ((pos_a_raw, ea, "A"), (pos_b_raw, eb, "B")):
+        pv = _pos_view(pos_raw, e_cfg, price)
         if pv:
             pv["engine"] = eng
             positions.append(pv)
@@ -681,26 +1022,32 @@ def build_dashboard_payload(base_dir, query=None, merged=None):
         recent_by_strat[strat] = recent_by_strat[strat][:5]
     shadows = []
     for row in shadow_lb:
-        if not isinstance(row, dict) or row.get("mode") != "SHADOW":
+        if not isinstance(row, dict) or row.get("mode") not in ("SHADOW", None, ""):
             continue
         name = row.get("strategy") or ""
         st = shadow_state.get(name) or {}
-        init = st.get("init_eq")
+        init = row.get("init_equity") if row.get("init_equity") is not None else st.get("init_eq")
+        mdd = row.get("max_dd_pct") if row.get("max_dd_pct") is not None else row.get("mdd_pct")
+        wr = row.get("win_rate_pct") if row.get("win_rate_pct") is not None else row.get("wr_pct")
+        pf = row.get("profit_factor") if row.get("profit_factor") is not None else row.get("pf")
         shadows.append({
             "strategy": name,
+            "name": row.get("name") or name,
+            "rank": row.get("rank"),
             "mode": "SHADOW",
             "equity": row.get("equity"),
             "init_equity": init,
-            "init_equity_source": "shadow_state" if init is not None else "unknown",
+            "init_equity_source": "shadow_state" if st.get("init_eq") is not None else ("leaderboard" if row.get("init_equity") is not None else "unknown"),
             "total_ret_pct": row.get("total_ret_pct"),
-            "daily_pnl": row.get("daily_pnl"),
+            "daily_pnl": row.get("daily_pnl", 0.0),
             "monthly_pnl": monthly_by_strat.get(name, 0.0),
-            "mdd_pct": row.get("mdd_pct"),
+            "mdd_pct": mdd,
             "trades": row.get("trades"),
-            "wr_pct": row.get("wr_pct"),
-            "pf": row.get("pf"),
+            "wr_pct": wr,
+            "pf": pf,
             "open_pos": row.get("open_pos") or "FLAT",
-            "last_5m_ts": row.get("last_5m_ts"),
+            "last_5m_ts": row.get("last_5m_ts") or row.get("updated_at"),
+            "recent": recent_by_strat.get(name, []),
             "recent_trades": recent_by_strat.get(name, []),
         })
 
@@ -740,16 +1087,22 @@ def build_dashboard_payload(base_dir, query=None, merged=None):
         "pnl_usd": t["pnl_usd"], "r_mult": t["r_mult"], "reason": t["reason"],
     } for t in rows]
 
-    engines = [
-        _engine_a_view(cfg, tele, now_et),
-        _engine_b_view(cfg, tele, state, equity, throttle, now_et),
-    ]
+    if is_v913:
+        engines = [
+            _engine_v913_a_view(cfg, tele, state, now_et),
+            _engine_v913_b_view(cfg, tele, state, now_et),
+        ]
+    else:
+        engines = [
+            _engine_a_view(cfg, tele, now_et),
+            _engine_b_view(cfg, tele, state, equity, throttle, now_et),
+        ]
 
     return {
         "meta": {
-            "strategy_name": cfg.get("strategy_name") or "V16.0_DUAL_ENGINE_OFFICIAL",
-            "version": cfg.get("version") or "",
-            "config_source": "v16_0_dual_config.json",
+            "strategy_name": cfg.get("strategy_name") or tele.get("strategy") or "V9.13_CHAMPION_DUAL_LIVE",
+            "version": cfg.get("version") or tele.get("version") or "",
+            "config_source": config_source,
             "daily_loss_breaker_pct": breaker_pct,
             "hub_live": hub_live,
             "generated_at_et": now_et.isoformat(),

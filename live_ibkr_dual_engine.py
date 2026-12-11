@@ -62,11 +62,19 @@ except ImportError:
 
 VERSION = "12.1.0"
 
-from strategies.defense_champion_v9_3.strategy import StrategyEngineV93
+try:
+    from strategies.defense_champion_v9_1.strategy import StrategyEngineV91, StrategyEngineV93
+except ImportError:
+    try:
+        from strategies.defense_champion_v9_3.strategy import StrategyEngineV93
+        StrategyEngineV91 = StrategyEngineV93
+    except ImportError:
+        StrategyEngineV91 = None
+        StrategyEngineV93 = None
 try:
     from strategies.defense_champion_v9_9.strategy import StrategyEngineV99
 except ImportError:
-    StrategyEngineV99 = StrategyEngineV93
+    StrategyEngineV99 = StrategyEngineV91
 try:
     from strategies.defense_champion_v11_0.strategy import StrategyEngineV11
 except ImportError:
@@ -96,8 +104,9 @@ LOG_FILE = os.path.join(LOG_DIR, "mes_dual_engine_live.log")
 STATUS_FILE = os.path.join(CURRENT_DIR, "trade_status.json")
 CONTROL_FILE = os.path.join(CURRENT_DIR, "trade_control.json")
 
-CONFIG_V93 = os.path.join(CURRENT_DIR, "strategies", "defense_champion_v9_3", "config.json")
-CONFIG_V99 = os.path.join(CURRENT_DIR, "strategies", "defense_champion_v9_9", "config.json") if os.path.exists(os.path.join(CURRENT_DIR, "strategies", "defense_champion_v9_9", "config.json")) else CONFIG_V93
+CONFIG_V91 = os.path.join(CURRENT_DIR, "strategies", "defense_champion_v9_1", "config.json")
+CONFIG_V93 = CONFIG_V91 if os.path.exists(CONFIG_V91) else os.path.join(CURRENT_DIR, "strategies", "defense_champion_v9_3", "config.json")
+CONFIG_V99 = os.path.join(CURRENT_DIR, "strategies", "defense_champion_v9_9", "config.json") if os.path.exists(os.path.join(CURRENT_DIR, "strategies", "defense_champion_v9_9", "config.json")) else CONFIG_V91
 CONFIG_V11 = os.path.join(CURRENT_DIR, "strategies", "defense_champion_v11_0", "v11_0_official_config.json")
 CONFIG_V12_1 = os.path.join(CURRENT_DIR, "strategies", "defense_champion_v12_1", "v12_1_official_config.json")
 CONFIG_V12_0 = os.path.join(CURRENT_DIR, "strategies", "defense_champion_v12_0", "v12_0_official_config.json")

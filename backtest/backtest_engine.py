@@ -32,7 +32,7 @@ from typing import Dict, Any, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-# 智慧載入 V9.3 整數口拆單與配置模組 (優先 strategies 子目錄，相容根目錄或內建後備定義)
+# 智慧載入 V9.1/V9.3 整數口拆單與配置模組 (優先 strategies 子目錄，相容根目錄或內建後備定義)
 try:
     from strategies.v9_3_master_hybrid_live import (
         CONFIG as V93_CONFIG,
@@ -43,10 +43,8 @@ try:
     )
 except ImportError:
     try:
-        from v9_3_master_hybrid_live import (
-            CONFIG as V93_CONFIG,
+        from strategies.defense_champion_v9_1.strategy import (
             get_live_order_lots,
-            compute_integer_realized_points,
             detect_market_session,
             is_us_golden_window_hkt,
         )
@@ -57,40 +55,6 @@ except ImportError:
             m = getattr(dt, "minute", 0)
             hm = h * 60 + m
             return (hm >= 1350 or hm < 240)
-
-        V93_CONFIG = {
-            "id": "v9.3",
-            "name": "V9.3 旗艦雙引擎整數自適應實盤版 (Master Hybrid Live)",
-            "color": "#e11d48",
-            "stage": "🚀 實盤整數口旗艦 (零未來函數審計版)",
-            "description": "全整數口三梯次拆單 + R2 隨淨值三階擴口 (1->2->3口) + 低效時段減半濾網 + 1H ADX>30 強趨勢保護",
-            "trend_mode": "4H_LOCK",
-            "tp1_r": 1.55,
-            "tp2_r": 3.10,
-            "runner_r": 5.50,
-            "sl_atr": 0.82,
-            "r2_sl_atr": 0.85,
-            "allowed_rules": ["R1", "R2"],
-            "trailing_runner": True,
-            "edge_mult": 0.0,
-            "legacy_edge_mult": 0.46,
-            "risk_mult": 1.15,
-            "r2_max_adx_filter": 30.0,
-            "lot_split_map": {
-                1: (0, 1, 0),
-                2: (1, 1, 0),
-                3: (1, 1, 1),
-                4: (1, 2, 1),
-                5: (2, 2, 1),
-                6: (2, 3, 1),
-                7: (3, 3, 1),
-                8: (3, 3, 2),
-                9: (3, 4, 2),
-                10: (4, 4, 2),
-                11: (4, 5, 2),
-                12: (5, 5, 2),
-            }
-        }
 
         def detect_market_session(dt: Any) -> str:
             if dt is None:
@@ -122,7 +86,9 @@ except ImportError:
             current_equity: float = 30000.0,
             margin_per_contract: float = 2400.0,
             max_contracts_cap: int = 12,
-            timestamp: Any = None
+            timestamp: Any = None,
+            consecutive_losses: int = 0,
+            **kwargs
         ) -> Tuple[int, Tuple[int, int, int]]:
             dir_str = "LONG" if str(direction).upper() in ("LONG", "DIRECTION.LONG", "1", "BOT", "BUY") else "SHORT"
             if not session and timestamp is not None:
@@ -163,33 +129,67 @@ except ImportError:
                 split_lots = (q1, q2, q3)
             return total_lots, split_lots
 
-        def compute_integer_realized_points(
-            total_lots: int,
-            split_lots: Tuple[int, int, int],
-            entry_price: float,
-            tp1_price: float,
-            tp2_price: float,
-            exit_price: float,
-            direction: Any,
-            tp1_hit: bool,
-            tp2_hit: bool
-        ) -> float:
-            if total_lots <= 0:
-                return 0.0
-            q1, q2, q3 = split_lots
-            dir_str = "LONG" if str(direction).upper() in ("LONG", "DIRECTION.LONG", "1", "BOT", "BUY") else "SHORT"
-            sign = 1.0 if dir_str == "LONG" else -1.0
-            tp1_pts = sign * (tp1_price - entry_price)
-            tp2_pts = sign * (tp2_price - entry_price)
-            rem_pts = sign * (exit_price - entry_price)
-            if total_lots == 1:
-                return tp2_pts if tp2_hit else rem_pts
-            if not tp1_hit:
-                return rem_pts
-            if tp1_hit and not tp2_hit:
-                rem_lots = q2 + q3
-                return (q1 * tp1_pts + rem_lots * rem_pts) / float(total_lots)
-            return (q1 * tp1_pts + q2 * tp2_pts + q3 * rem_pts) / float(total_lots)
+    V93_CONFIG = {
+        "id": "v9.3",
+        "name": "V9.3 旗艦雙引擎整數自適應實盤版 (Master Hybrid Live)",
+        "color": "#e11d48",
+        "stage": "🚀 實盤整數口旗艦 (零未來函數審計版)",
+        "description": "全整數口三梯次拆單 + R2 隨淨值三階擴口 (1->2->3口) + 低效時段減半濾網 + 1H ADX>30 強趨勢保護",
+        "trend_mode": "4H_LOCK",
+        "tp1_r": 1.55,
+        "tp2_r": 3.10,
+        "runner_r": 5.50,
+        "sl_atr": 0.82,
+        "r2_sl_atr": 0.85,
+        "allowed_rules": ["R1", "R2"],
+        "trailing_runner": True,
+        "edge_mult": 0.0,
+        "legacy_edge_mult": 0.46,
+        "risk_mult": 1.15,
+        "r2_max_adx_filter": 30.0,
+        "lot_split_map": {
+            1: (0, 1, 0),
+            2: (1, 1, 0),
+            3: (1, 1, 1),
+            4: (1, 2, 1),
+            5: (2, 2, 1),
+            6: (2, 3, 1),
+            7: (3, 3, 1),
+            8: (3, 3, 2),
+            9: (3, 4, 2),
+            10: (4, 4, 2),
+            11: (4, 5, 2),
+            12: (5, 5, 2),
+        }
+    }
+
+    def compute_integer_realized_points(
+        total_lots: int,
+        split_lots: Tuple[int, int, int],
+        entry_price: float,
+        tp1_price: float,
+        tp2_price: float,
+        exit_price: float,
+        direction: Any,
+        tp1_hit: bool,
+        tp2_hit: bool
+    ) -> float:
+        if total_lots <= 0:
+            return 0.0
+        q1, q2, q3 = split_lots
+        dir_str = "LONG" if str(direction).upper() in ("LONG", "DIRECTION.LONG", "1", "BOT", "BUY") else "SHORT"
+        sign = 1.0 if dir_str == "LONG" else -1.0
+        tp1_pts = sign * (tp1_price - entry_price)
+        tp2_pts = sign * (tp2_price - entry_price)
+        rem_pts = sign * (exit_price - entry_price)
+        if total_lots == 1:
+            return tp2_pts if tp2_hit else rem_pts
+        if not tp1_hit:
+            return rem_pts
+        if tp1_hit and not tp2_hit:
+            rem_lots = q2 + q3
+            return (q1 * tp1_pts + rem_lots * rem_pts) / float(total_lots)
+        return (q1 * tp1_pts + q2 * tp2_pts + q3 * rem_pts) / float(total_lots)
 
 try:
     from strategies.v9_9 import (
@@ -1727,10 +1727,12 @@ def _determine_integer_lots(
     except ImportError:
         _DYN_REG = {}
     dyn_cfg = _DYN_REG.get(variant)
-    if dyn_cfg and dyn_cfg.get("is_custom"):
+    if dyn_cfg and (dyn_cfg.get("is_custom") or dyn_cfg.get("risk_pct_per_trade")):
         base_risk = float(dyn_cfg.get("risk_pct_per_trade", 0.01)) * risk_mult
-        sl_pts = 18.0
+        sl_pts = float(dyn_cfg.get("sizing_sl_pts", 18.0))
         risk_lots = int((equity * base_risk) // max(1.0, sl_pts * pt_val + 1.24))
+        if dyn_cfg.get("consecutive_loss_brake", False) and consecutive_losses >= 2:
+            risk_lots = max(1, int(risk_lots * 0.5))
         margin_lots = int((equity * 0.70) // max(100.0, margin_per_contract))
         cfg_cap = int(dyn_cfg.get("max_micro_contracts_cap", 60))
         cap = min(cfg_cap, max_contracts_cap) if max_contracts_cap > 0 else cfg_cap
@@ -2386,6 +2388,12 @@ def run_single_strategy_backtest(
     custom_tpl = str(cfg.get("base_template", "")).upper() if is_custom else ""
     is_custom_dual = is_custom and custom_tpl == "S1_S2_DUAL"
     is_custom_box = is_custom and custom_tpl == "S1_BOX"
+    is_custom_tri = is_custom and custom_tpl in ("TRI_ENGINE", "S2_S1_S3")
+    is_custom_quad = is_custom and custom_tpl in ("QUAD_ENGINE", "MULTI_ENGINE", "S2_S1_S3_R1")
+    use_enhanced_be_buffer = bool(cfg.get("use_enhanced_be_buffer", False)) if cfg else False
+    use_min_sl_floor = bool(cfg.get("use_min_sl_floor", False)) if cfg else False
+    r2_require_macro = bool(cfg.get("r2_require_macro", False)) if cfg else False
+    skip_asia_short = bool(cfg.get("skip_asia_short", False)) if cfg else False
 
     is_v14 = variant in ("v14.0", "v14_0", "v14.0_o", "v14_0_o")
     is_v13 = variant in ("v13.0", "v13_0", "v13.0_official", "v13.0-official")
@@ -2398,7 +2406,7 @@ def run_single_strategy_backtest(
     is_v2_or_v3 = is_v2 or is_v3
     is_mnq = (str(params.get("symbol", "MES")).upper() in ("MNQ", "NQ")) or (point_mult <= 2.5)
     clean_sym = "MNQ" if is_mnq else "MES"
-    if is_v14 or is_v13 or is_v12 or is_v11 or is_custom:
+    if is_v14 or is_v13 or is_v12 or is_v11 or is_custom or use_enhanced_be_buffer:
         be_buffer = 1.50 if is_mnq else 0.75
     elif is_v10:
         be_buffer = 2.00 if is_mnq else 1.00
@@ -2441,6 +2449,7 @@ def run_single_strategy_backtest(
         risk_mult = risk_mult * float(cfg.get("risk_mult", 1.0))
         allowed_rules = cfg.get("allowed_rules", ["R1", "R2"])
         r2_max_adx = float(cfg.get("r2_max_adx_filter", 30.0 if variant in ("v9.3", "v9.3.13", "v9.3.10") else 999.0))
+        r1_min_adx = float(cfg.get("r1_min_adx", 0.0))
         legacy_edge_mult = 0.0 if strict_realistic_mode else float(cfg.get("legacy_edge_mult", cfg.get("edge_mult", 0.0)))
         use_vwap = (trend_mode == "1H_VWAP")
     else:
@@ -2454,6 +2463,7 @@ def run_single_strategy_backtest(
         trailing_runner = False
         allowed_rules = ["R1", "R2", "R3"]
         r2_max_adx = 999.0
+        r1_min_adx = 0.0
         legacy_edge_mult = 0.0
 
     i = 35
@@ -2578,10 +2588,11 @@ def run_single_strategy_backtest(
                     rule_label = "V14 S3：極端過熱乖離回歸做空"
                     sl_dist = _round_tick(max(3.0, atr), tick=tick_size)
 
-        # V13.0 正式定版：三引擎優先權調度 (S2 > S1 > S3-F)
-        elif is_v13:
+        # V13.0 正式定版或自訂多引擎：三引擎/四引擎優先權調度 (S2 > S1 > S3-F > R1)
+        elif is_v13 or is_custom_tri or is_custom_quad:
             et_hr = bar_dt.hour if hasattr(bar_dt, "hour") else -1
-            if et_hr in (16, 17, 18, 19):
+            blackout_hrs = tuple(cfg.get("skip_et_hours", [16, 17, 18, 19])) if (cfg and is_custom) else (16, 17, 18, 19)
+            if et_hr in blackout_hrs:
                 i += 1
                 continue
 
@@ -2596,43 +2607,64 @@ def run_single_strategy_backtest(
             cpos = (c - l) / bar_rng if bar_rng > 0 else 0.5
             is_asia = (et_hr >= 18 or et_hr < 2)
 
+            s2_max_rsi = float(cfg.get("s2_max_rsi", 6.0)) if cfg else 6.0
+            s1_max_adx = float(cfg.get("r2_max_adx_filter", 22.0)) if cfg else 22.0
+            s1_min_bw = float(cfg.get("min_box_width_atr", 2.5)) if cfg else 2.5
+            s1_sl_m = float(cfg.get("s1_sl_atr", cfg.get("sl_atr", 1.20))) if cfg else 1.20
+            s2_sl_m = float(cfg.get("s2_sl_atr", 1.30)) if cfg else 1.30
+
             # Priority 1: S2 日線牛市恐慌極值反彈
-            if bull_1d and rsi2_prev_val <= 6.0 and adx_val >= 15.0 and c > o and cpos >= 0.55:
+            if bull_1d and rsi2_prev_val <= s2_max_rsi and adx_val >= 15.0 and c > o and cpos >= 0.55:
                 direction = "LONG"
                 rule_type = "S2_PANIC"
-                rule_label = "V13 S2：日線牛市恐慌反彈做多 (#1)"
-                sl_dist = max(1.0, atr * 1.30)
+                rule_label = "S2：日線牛市恐慌反彈做多 (#1)"
+                sl_dist = max(1.0, atr * s2_sl_m)
             # Priority 2: S1 16H 箱體反彈
-            elif adx_val <= 22.0 and bw_atr >= 2.5:
+            elif adx_val <= s1_max_adx and bw_atr >= s1_min_bw:
                 if l <= bl_16 + buf and c > o and c > bl_16:
                     direction = "LONG"
                     rule_type = "S1_BOX"
-                    rule_label = "V13 S1：16H箱體下沿反彈做多 (#2)"
-                    sl_dist = max(1.0, atr * 1.20)
+                    rule_label = "S1：16H箱體下沿反彈做多 (#2)"
+                    sl_dist = max(1.0, atr * s1_sl_m)
                 elif h >= bh_16 - buf and c < o and c < bh_16 and not is_asia:
                     direction = "SHORT"
                     rule_type = "S1_BOX"
-                    rule_label = "V13 S1：16H箱體上沿反彈做空 (#2)"
-                    sl_dist = max(1.0, atr * 1.20)
+                    rule_label = "S1：16H箱體上沿反彈做空 (#2)"
+                    sl_dist = max(1.0, atr * s1_sl_m)
             # Priority 3: S3-F 高 ADX>22 趨勢衰竭與乖離回歸
             elif adx_val > 22.0:
-                if float(mdis[i]) > float(pdis[i]) and adx_val > float(adx_prevs[i]) and (6.0 < rsi2_prev_val <= 20.0) and c > o and cpos >= 0.55:
+                if float(mdis[i]) > float(pdis[i]) and adx_val > float(adx_prevs[i]) and (s2_max_rsi < rsi2_prev_val <= 20.0) and c > o and cpos >= 0.55:
                     direction = "LONG"
                     rule_type = "S3F_EXH"
-                    rule_label = "V13 S3-F：高ADX趨勢衰竭反彈做多 (#3)"
+                    rule_label = "S3-F：高ADX趨勢衰竭反彈做多 (#3)"
                     sl_dist = max(1.0, atr * 1.30)
                 elif adx_val > 25.0:
                     dist = c - e20
                     if dist <= -1.8 * atr and cpos >= 0.55:
                         direction = "LONG"
                         rule_type = "S3F_EXT"
-                        rule_label = "V13 S3-F：高ADX極端超跌回歸做多 (#3)"
+                        rule_label = "S3-F：高ADX極端超跌回歸做多 (#3)"
                         sl_dist = max(1.0, atr * 1.30)
                     elif dist >= 1.8 * atr and cpos <= 0.45 and not is_asia:
                         direction = "SHORT"
                         rule_type = "S3F_EXT"
-                        rule_label = "V13 S3-F：高ADX極端過熱回歸做空 (#3)"
+                        rule_label = "S3-F：高ADX極端過熱回歸做空 (#3)"
                         sl_dist = max(1.0, atr * 1.30)
+
+            # Priority 4: R1 順勢浪3回踩 (若四引擎啟用且前三優先權未觸發)
+            if direction is None and (is_custom_quad or "R1" in allowed_rules):
+                r1_adx_min = float(cfg.get("r1_min_adx", 18.0)) if cfg else 18.0
+                r1_sl_m = float(cfg.get("sl_atr", 1.20)) if cfg else 1.20
+                if trend_up and (l <= e20 + 0.25 * atr) and (c > o) and (c > e20) and (adx_val >= r1_adx_min):
+                    direction = "LONG"
+                    rule_type = "R1_WAVE3_TREND"
+                    rule_label = "R1：浪3斐波回踩做多 (#4)"
+                    sl_dist = max(1.0, atr * r1_sl_m)
+                elif trend_dn and (h >= e20 - 0.25 * atr) and (c < o) and (c < e20) and (adx_val >= r1_adx_min) and not is_asia:
+                    direction = "SHORT"
+                    rule_type = "R1_WAVE3_TREND"
+                    rule_label = "R1：浪3斐波回踩做空 (#4)"
+                    sl_dist = max(1.0, atr * r1_sl_m)
 
         # V12.1 全天候雙系統或自訂雙系統 (S1 箱體反彈 + S2 牛市恐慌反彈)
         elif is_v12 or is_custom_dual:
@@ -2717,12 +2749,12 @@ def run_single_strategy_backtest(
                         sl_dist = max(1.0, atr * b_sl_m)
 
         # 規則 1：順勢斐波那契浪 3 回踩進場
-        elif ("R1" in allowed_rules) and trend_up and (l <= e20 + 0.25 * atr) and (c > o) and (c > e20):
+        elif ("R1" in allowed_rules) and trend_up and (l <= e20 + 0.25 * atr) and (c > o) and (c > e20) and (adx_val >= r1_min_adx):
             direction = "LONG"
             rule_type = "R1_WAVE3_TREND"
             rule_label = "規則1：浪3斐波回踩做多"
             sl_dist = max(1.0, atr * sl_atr)
-        elif ("R1" in allowed_rules) and trend_dn and (h >= e20 - 0.25 * atr) and (c < o) and (c < e20):
+        elif ("R1" in allowed_rules) and trend_dn and (h >= e20 - 0.25 * atr) and (c < o) and (c < e20) and (adx_val >= r1_min_adx):
             direction = "SHORT"
             rule_type = "R1_WAVE3_TREND"
             rule_label = "規則1：浪3斐波回踩做空"
@@ -2731,23 +2763,23 @@ def run_single_strategy_backtest(
             box_height = bh - bl
             if ("R2" in allowed_rules) and box_height >= 2.8 * atr and adx_val <= r2_max_adx:
                 if l <= bl + 0.35 * atr and c > bl + 0.2 * atr and c > o:
-                    if not use_vwap or c <= vwap:
+                    if (not use_vwap or c <= vwap) and (not r2_require_macro or macro_long):
                         direction = "LONG"
                         rule_type = "R2_RANGE_BOUNCE"
                         sl_dist = max(1.0, atr * r2_sl_atr)
                 elif h >= bh - 0.35 * atr and c < bh - 0.2 * atr and c < o:
-                    if not use_vwap or c >= vwap:
+                    if (not use_vwap or c >= vwap) and (not r2_require_macro or macro_short):
                         direction = "SHORT"
                         rule_type = "R2_RANGE_BOUNCE"
                         sl_dist = max(1.0, atr * r2_sl_atr)
 
             if direction is None and ("R3" in allowed_rules) and box_height >= 2.5 * atr:
-                if h > bh + 0.15 * atr and c < bh - 0.1 * atr and c < o:
+                if h > bh + 0.15 * atr and c < bh - 0.1 * atr and c < o and (not r2_require_macro or macro_short):
                     direction = "SHORT"
                     rule_type = "R3_FALSE_BREAKOUT"
                     rule_label = "規則3：假突破上沿反轉做空"
                     sl_dist = max(1.0, atr * 0.75)
-                elif l < bl - 0.15 * atr and c > bl + 0.1 * atr and c > o:
+                elif l < bl - 0.15 * atr and c > bl + 0.1 * atr and c > o and (not r2_require_macro or macro_long):
                     direction = "LONG"
                     rule_type = "R3_FALSE_BREAKOUT"
                     rule_label = "規則3：假跌破下沿反轉做多"
@@ -2765,6 +2797,10 @@ def run_single_strategy_backtest(
             session_name = "歐盤倫敦 (02:00-09:30 ET)"
         else:
             session_name = "亞盤夜盤 (18:00-02:00 ET)"
+
+        if skip_asia_short and direction == "SHORT" and (hr >= 18 or hr < 2):
+            i += 1
+            continue
 
         if is_v10:
             skip_v10, skip_reason = should_skip_v10_0_trade(
@@ -2848,7 +2884,7 @@ def run_single_strategy_backtest(
         if probe_1_lot:
             rule_label += " [1H極值穿透試單 1口]"
 
-        if is_v13 or is_v12 or is_v11 or is_custom:
+        if is_v13 or is_v12 or is_v11 or is_custom or use_min_sl_floor:
             is_golden = is_us_golden_window_hkt(entry_ts)
             if clean_sym == "MNQ":
                 min_sl_floor = max(c * 0.0025, 28.0 if is_golden else 22.0)
@@ -2891,8 +2927,8 @@ def run_single_strategy_backtest(
             atr * legacy_edge_mult * (1.25 if rule_type == "R1_WAVE3_TREND" else 1.0)
         )
 
-        custom_tp1_red = abs(float(cfg.get("tp1_reduce_sl_r", 0.20))) if (is_custom and cfg) else (0.20 if (is_v14 or is_v13 or is_v12 or is_v11) else 0.0)
-        custom_hold = int(float(cfg.get("max_hold_hours", 36.0))) if (is_custom and cfg) else (6 if is_v14 else 36)
+        custom_tp1_red = abs(float(cfg.get("tp1_reduce_sl_r", 0.20))) if (cfg and "tp1_reduce_sl_r" in cfg) else (0.20 if (is_v14 or is_v13 or is_v12 or is_v11) else 0.0)
+        custom_hold = int(float(cfg.get("max_hold_hours", 36.0))) if (cfg and "max_hold_hours" in cfg) else (6 if is_v14 else 36)
         if custom_hold <= 0:
             custom_hold = 720
         trade_meta: Dict[str, Any] = {"collision": False, "penetration_fill": False, "margin_liquidation": False}

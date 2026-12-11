@@ -21,9 +21,8 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-from live_ibkr_dual_engine import LiveIBKRDualEngine, _IBKRWrapperNoiseFilter, Direction
+from live_ibkr_dual_engine import LiveIBKRDualEngine, _IBKRWrapperNoiseFilter, Direction, StrategyEngineV93
 from mes_strategy.strategy_models import TradeSignal, SignalType
-from strategies.defense_champion_v9_3.strategy import StrategyEngineV93
 from report_and_incident_manager import IncidentManager
 from daily_auto_audit_fixer import DailyAutoAuditFixer
 
@@ -1472,7 +1471,7 @@ class TestProductionOptimizationsP0P2(unittest.TestCase):
         # 驗證注碼規則：連輸 3 次減半、連輸 5 次限 1 張
         from datetime import datetime
         from zoneinfo import ZoneInfo
-        from strategies.v9_3_master_hybrid_live import get_live_order_lots
+        from strategies.defense_champion_v9_1.strategy import get_live_order_lots
         hkt_golden = datetime(2026, 11, 20, 23, 0, 0, tzinfo=ZoneInfo("Asia/Hong_Kong"))
         # 基準：100000 淨值常規注碼為 7 口 (MES R1 階梯: 2/5/7/9)
         lots_base, _ = get_live_order_lots("R1", "LONG", current_equity=100000.0, consecutive_losses=0, timestamp=hkt_golden)

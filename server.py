@@ -630,6 +630,8 @@ def build_pnl_summary(base_dir: str = CURRENT_DIR):
             with open(conn_path, "r", encoding="utf-8") as cf:
                 conn = json.load(cf)
             equity_usd = (conn.get("paper_account") or {}).get("equity_usd")
+            if equity_usd is None:
+                equity_usd = conn.get("last_equity_usd")
             if equity_usd is not None:
                 break
         except Exception:
@@ -1756,6 +1758,98 @@ class ControlDashboardHandler(SimpleHTTPRequestHandler):
                 "timestamp": datetime.now().isoformat()
             }
             self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(json.dumps(resp, ensure_ascii=False).encode("utf-8"))
+            return
+
+        if parsed.path in ("/api/system/control", "/api/system/restart"):
+            content_length = int(self.headers.get("Content-Length", 0))
+            post_data = self.rfile.read(content_length)
+            payload = {}
+            try:
+                payload = json.loads(post_data.decode("utf-8")) if post_data else {}
+            except Exception:
+                pass
+
+            if not self.is_authorized(payload):
+                self.send_response(401)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "message": "PIN 碼錯誤或未授權 (Unauthorized)"}).encode("utf-8"))
+                return
+
+            action = str(payload.get("action", "")).strip().lower()
+            resp = {"status": "ok"}
+
+            try:
+                if action in ("gateway", "restart_gateway"):
+                    # 重啟 IB Gateway Docker 容器
+                    res = subprocess.run(["docker", "restart", "ibgateway"], capture_output=True, text=True, timeout=45)
+                    if res.returncode == 0:
+                        resp = {
+                            "status": "ok",
+                            "action": "restart_gateway",
+                            "message": "IB Gateway 容器已成功重啟！IBC 正在重新登入與初始化 API 連線（約需 15-20 秒）。"
+                        }
+                    else:
+                        resp = {
+                            "status": "error",
+                            "action": "restart_gateway",
+                            "message": f"重啟 IB Gateway 容器失敗: {res.stderr or res.stdout}"
+                        }
+
+                elif action in ("hub", "restart_hub"):
+                    # 重啟實盤交易 Hub (Tmux autotrade:2)
+                    hub_cmd = "cd ~/ibkr_paper_trading/v14_autotrade && ./venv/bin/python3 v9_13_hub_live.py --config v9_13_hub_config.json --deploy-config v9_13_hub_config.deploy.json"
+                    subprocess.run(["tmux", "send-keys", "-t", "autotrade:2", "C-c"], capture_output=True)
+                    time.sleep(1)
+                    subprocess.run(["tmux", "send-keys", "-t", "autotrade:2", hub_cmd, "C-m"], capture_output=True)
+                    resp = {
+                        "status": "ok",
+                        "action": "restart_hub",
+                        "message": "實盤交易 Hub (V9.13) 重啟指令已發送至後台 (autotrade:2)，正在重新預熱指標並訂閱報價！"
+                    }
+
+                elif action in ("all", "restart_all"):
+                    # 重啟 IB Gateway + Hub + Shadow
+                    subprocess.run(["docker", "restart", "ibgateway"], capture_output=True, text=True, timeout=45)
+                    hub_cmd = "cd ~/ibkr_paper_trading/v14_autotrade && ./venv/bin/python3 v9_13_hub_live.py --config v9_13_hub_config.json --deploy-config v9_13_hub_config.deploy.json"
+                    subprocess.run(["tmux", "send-keys", "-t", "autotrade:2", "C-c"], capture_output=True)
+                    time.sleep(1)
+                    subprocess.run(["tmux", "send-keys", "-t", "autotrade:2", hub_cmd, "C-m"], capture_output=True)
+                    shadow_cmd = "cd ~/ibkr_paper_trading/v14_autotrade && ./venv/bin/python3 v17_shadow_hub_realtime.py --config v17_shadow_config.json"
+                    subprocess.run(["tmux", "send-keys", "-t", "autotrade:4", "C-c"], capture_output=True)
+                    time.sleep(1)
+                    subprocess.run(["tmux", "send-keys", "-t", "autotrade:4", shadow_cmd, "C-m"], capture_output=True)
+                    resp = {
+                        "status": "ok",
+                        "action": "restart_all",
+                        "message": "全部交易服務 (Gateway + 實盤 Hub + 影子策略) 已成功發送重啟指令！"
+                    }
+
+                elif action in ("reboot_vm", "reboot"):
+                    # 重啟整台雲端主機 (sudo reboot)
+                    def _reboot_later():
+                        time.sleep(1.5)
+                        subprocess.run(["sudo", "reboot"])
+                    threading.Thread(target=_reboot_later, daemon=True).start()
+                    resp = {
+                        "status": "ok",
+                        "action": "reboot_vm",
+                        "message": "⚠️ 雲端主機正在重啟 (Rebooting VM)... 預計 1 至 2 分鐘後重新上線，所有守護進程與隧道將自動恢復！"
+                    }
+
+                else:
+                    resp = {
+                        "status": "error",
+                        "message": f"未知的控制動作: {action}。可用動作: gateway, hub, all, reboot_vm"
+                    }
+            except Exception as e:
+                resp = {"status": "error", "message": f"執行控制動作異常: {str(e)}"}
+
+            self.send_response(200 if resp.get("status") == "ok" else 500)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()

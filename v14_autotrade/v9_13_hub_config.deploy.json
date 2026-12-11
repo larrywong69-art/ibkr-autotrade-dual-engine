@@ -1,0 +1,43 @@
+{
+  "_comment": "V9.13 Champion DEPLOY overrides — deployment/infrastructure settings. ibkr port 4004, account DUR340589. daily_loss_breaker_pct=0.02.",
+  "daily_loss_breaker_pct": 0.02,
+  "limit_timeout_sec": 900,
+  "telegram_enabled": true,
+  "ibkr": {
+    "port": 4004,
+    "client_id": 160,
+    "account_id": "DUR340589"
+  },
+  "infra": {
+    "equity_cache_s": 60,
+    "auto_reconnect": {
+      "enabled": true,
+      "grace_s": 10,
+      "check_interval_s": 5
+    },
+    "bar_freshness": {
+      "enabled": true,
+      "stale_after_s": 720,
+      "break_hours_et": [17],
+      "startup_grace_s": 900,
+      "auto_gateway_restart": true,
+      "gateway_restart_cooldown_s": 3600,
+      "gateway_restart_stale_limit_s": 900
+    },
+    "files": {
+      "log_file": "v9_13_dual_live.log",
+      "fills_file": "v16_live_fills.json",
+      "freshness_file": "v16_freshness.json",
+      "telemetry_file": "v16_telemetry.json",
+      "connection_status_file": "v16_connection_status.json",
+      "leaderboard_file": "v16_leaderboard.json"
+    },
+    "daily_drive_export": {
+      "enabled": true,
+      "export_hour_et": 17,
+      "local_reports_dir": "daily_reports_v913",
+      "rclone_enabled": true,
+      "rclone_remote_dir": "gdrive:AutoTrade_IBKR_每日交易結算報告/V913_每日實盤與影子報告"
+    }
+  }
+}

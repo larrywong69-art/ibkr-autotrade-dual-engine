@@ -3,7 +3,7 @@ DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
 cd "$DIR"
 
 echo "======================================================================"
-echo "🌟 啟動 AutoTrade 雲端守護系統 (V9.3 Master Hybrid Live)"
+echo "🌟 啟動 AutoTrade 雲端守護系統 (V9.13 Production & V17 Shadow)"
 echo "======================================================================"
 
 # 確保虛擬環境就緒 (相容 venv 或 .venv)
@@ -20,9 +20,9 @@ PYTHON_BIN="$(which python3)"
 
 # 確保 IB Gateway Docker 容器運行中 (若尚未啟動或開機延遲則自動喚醒)
 if command -v docker &> /dev/null; then
-    if [ "$(docker inspect -f '{{.State.Running}}' ib-gateway-service 2>/dev/null)" != "true" ]; then
+    if [ "$(docker inspect -f '{{.State.Running}}' ibgateway 2>/dev/null)" != "true" ]; then
         echo "🐳 正在啟動 IB Gateway Docker 容器..."
-        docker start ib-gateway-service 2>/dev/null || true
+        docker start ibgateway 2>/dev/null || true
     fi
 fi
 
@@ -39,8 +39,9 @@ fi
 tmux kill-session -t autotrade 2>/dev/null || true
 pkill -9 -f "server.py 8080" 2>/dev/null || true
 pkill -9 -f "tunnel_manager.py" 2>/dev/null || true
-pkill -9 -f "cloudflared tunnel --url http://127.0.0.1:8080" 2>/dev/null || true
-pkill -9 -f "live_ibkr_dual_engine.py" 2>/dev/null || true
+pkill -9 -f "cloudflared tunnel" 2>/dev/null || true
+pkill -9 -f "v9_13_hub_live.py" 2>/dev/null || true
+pkill -9 -f "v17_shadow_hub_realtime.py" 2>/dev/null || true
 pkill -9 -f "websockify" 2>/dev/null || true
 
 # 啟動 Tmux 背景守護（使用 send-keys 確保終端會話持久存活）
@@ -50,16 +51,17 @@ tmux send-keys -t autotrade:Server "cd $DIR && $PYTHON_BIN server.py 8080" C-m
 tmux new-window -t autotrade -n "Tunnel"
 tmux send-keys -t autotrade:Tunnel "cd $DIR && $PYTHON_BIN tunnel_manager.py" C-m
 
-# V14 2026-12-04: V13 engine retired - live trading moved to systemd v14-hub (V14.0_O + 5 shadows).
-# Engine window disabled so a reboot cannot restart V13 alongside the hub (same paper account).
-# tmux new-window -t autotrade -n "Engine"
-# tmux send-keys -t autotrade:Engine "cd $DIR && $PYTHON_BIN live_ibkr_dual_engine.py" C-m
+tmux new-window -t autotrade -n "Engine"
+tmux send-keys -t autotrade:Engine "cd $DIR/v14_autotrade && $PYTHON_BIN v9_13_hub_live.py --config v9_13_hub_config.json --deploy-config v9_13_hub_config.deploy.json" C-m
 
 if command -v websockify &> /dev/null; then
     tmux new-window -t autotrade -n "noVNC"
     tmux send-keys -t autotrade:noVNC "websockify --web=/usr/share/novnc 0.0.0.0:6080 127.0.0.1:5900" C-m
 fi
 
-echo "✅ 系統已在 Tmux 背景守護中運行 (V9.3 Master Hybrid Live)！"
+tmux new-window -t autotrade -n "Shadow"
+tmux send-keys -t autotrade:Shadow "cd $DIR/v14_autotrade && $PYTHON_BIN v17_shadow_hub_realtime.py --config v17_shadow_config.json" C-m
+
+echo "✅ 系統已在 Tmux 背景守護中運行 (V9.13 Production & V17 Shadow)！"
 echo "👉 查看運行日誌指令: tmux attach -t autotrade"
 echo "👉 儀表板與安全隧道將在 5 秒內生成並推播至 Telegram..."

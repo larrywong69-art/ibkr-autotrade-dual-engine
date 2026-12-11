@@ -1,0 +1,119 @@
+{
+  "hub_name": "V17_Realtime_Shadow_Hub",
+  "version": "17.0.0-Realtime",
+  "ibkr": {
+    "host": "127.0.0.1",
+    "port": 4004,
+    "client_id": 140,
+    "account_id": "DUR340589",
+    "timezone": "America/New_York",
+    "micro_symbol": "MES",
+    "std_symbol": "ES",
+    "exchange": "CME",
+    "currency": "USD",
+    "tick_size": 0.25,
+    "point_value_mes": 5.0,
+    "roll_days_before_expiry": 5,
+    "auto_reconnect": {
+      "enabled": true,
+      "grace_s": 10
+    }
+  },
+  "shadow_hub": {
+    "initial_virtual_equity": 30000.0,
+    "entry_slip_pts": 0.25,
+    "exit_slip_pts": 0.25,
+    "max_mes_equiv_lots": 60,
+    "shadow_state_file": "shadow_state.json",
+    "shadow_trades_csv": "shadow_all_trades.csv",
+    "leaderboard_json": "shadow_leaderboard.json",
+    "strategies": [
+      {
+        "id": "V11.1_OFFICIAL",
+        "name": "V11.1 正式定版 (16H 箱體＋5M 限價真複利)",
+        "enabled": true,
+        "type": "V11_1H",
+        "rank": 2,
+        "risk_pct": 0.010,
+        "min_sl_pts_golden": 7.0,
+        "min_sl_pts_offpeak": 5.5,
+        "adx_max": 22.0,
+        "min_box_width_atr": 2.5,
+        "tp_r": [1.55, 3.10, 5.50],
+        "tp1_sl_off": -0.20,
+        "tp2_be_offset_pts": 0.75,
+        "time_stop_hours": 36.0,
+        "limit_timeout_sec": 900
+      },
+      {
+        "id": "V13.0_OFFICIAL",
+        "name": "V13.0 正式定版 (三引擎調度 S2>S1>S3-F 單倉旗艦)",
+        "enabled": true,
+        "type": "V13_1H",
+        "rank": 3,
+        "risk_pct": 0.010,
+        "tp_r": [1.5, 2.8, 4.0],
+        "tp1_sl_off": -0.20,
+        "tp2_be_offset_pts": 0.75,
+        "time_stop_hours": 36.0,
+        "limit_timeout_sec": 900
+      },
+      {
+        "id": "V12.1_OFFICIAL",
+        "name": "V12.1 全天候雙系統 (36h時間止損＋避收盤黑洞)",
+        "enabled": true,
+        "type": "V12_1H",
+        "rank": 4,
+        "risk_pct": 0.010,
+        "tp_r": [1.5, 2.8, 4.0],
+        "tp1_sl_off": -0.20,
+        "tp2_be_offset_pts": 0.75,
+        "time_stop_hours": 36.0,
+        "limit_timeout_sec": 900
+      },
+      {
+        "id": "V15.2_OFFICIAL",
+        "name": "V15.2 正式平衡版 (5M 乖離回歸 · 2.0% 穩健風險)",
+        "enabled": true,
+        "type": "V15_5M",
+        "rank": 5,
+        "risk_pct": 0.020,
+        "active_hours_et": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20, 21, 22, 23],
+        "min_sl_pts": 4.5,
+        "max_bar_atr": 1.8,
+        "adx_min": 22.0,
+        "adx_max": 50.0,
+        "ac_max": -0.02,
+        "ext_atr_mult": 1.8,
+        "tp_r": [1.2, 2.2, 3.2],
+        "be_trigger_r": 0.70,
+        "be_offset_pts": 0.25,
+        "tp1_sl_off": 0.05,
+        "time_stop_hours": 6.0,
+        "limit_timeout_sec": 900
+      },
+      {
+        "id": "V9.1_BENCHMARK",
+        "name": "V9.1 擴口終極版 (歷史對比基準)",
+        "enabled": true,
+        "type": "V91_1H",
+        "rank": 6,
+        "risk_pct": 0.010,
+        "sl_atr_mult": 0.82,
+        "tp_r": [1.55, 3.10, 5.50],
+        "tp1_be_offset_pts": 0.25,
+        "tp2_be_offset_pts": 0.25,
+        "time_stop_hours": 36.0,
+        "limit_timeout_sec": 900
+      }
+    ]
+  },
+  "daily_drive_export": {
+    "enabled": true,
+    "export_hour_et": 17,
+    "local_reports_dir": "daily_reports",
+    "rclone_enabled": true,
+    "rclone_remote_dir": "gdrive:AutoTrade_IBKR_每日交易結算報告/V17_每日影子報告"
+  },
+  "log_file": "v17_shadow_hub.log"
+}
