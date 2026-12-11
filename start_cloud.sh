@@ -52,7 +52,7 @@ tmux new-window -t autotrade -n "Tunnel"
 tmux send-keys -t autotrade:Tunnel "cd $DIR && $PYTHON_BIN tunnel_manager.py" C-m
 
 tmux new-window -t autotrade -n "Engine"
-tmux send-keys -t autotrade:Engine "cd $DIR/v14_autotrade && $PYTHON_BIN v9_13_hub_live.py --config v9_13_hub_config.json --deploy-config v9_13_hub_config.deploy.json" C-m
+tmux send-keys -t autotrade:Engine "cd /home/larrywong69/v14_autotrade && ./venv/bin/python3 v9_13_hub_live.py --config v9_13_hub_config.json --deploy-config v9_13_hub_config.deploy.json" C-m
 
 if command -v websockify &> /dev/null; then
     tmux new-window -t autotrade -n "noVNC"
@@ -60,7 +60,7 @@ if command -v websockify &> /dev/null; then
 fi
 
 tmux new-window -t autotrade -n "Shadow"
-tmux send-keys -t autotrade:Shadow "cd $DIR/v14_autotrade && $PYTHON_BIN v17_shadow_hub_realtime.py --config v17_shadow_config.json" C-m
+tmux send-keys -t autotrade:Shadow "cd /home/larrywong69/v14_autotrade && ./venv/bin/python3 v17_shadow_hub_realtime.py --config v17_shadow_config.json" C-m
 
 echo "✅ 系統已在 Tmux 背景守護中運行 (V9.13 Production & V17 Shadow)！"
 echo "👉 查看運行日誌指令: tmux attach -t autotrade"

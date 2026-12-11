@@ -1802,7 +1802,7 @@ class ControlDashboardHandler(SimpleHTTPRequestHandler):
 
                 elif action in ("hub", "restart_hub"):
                     # 重啟實盤交易 Hub (Tmux autotrade:2)
-                    hub_cmd = "cd ~/ibkr_paper_trading/v14_autotrade && ./venv/bin/python3 v9_13_hub_live.py --config v9_13_hub_config.json --deploy-config v9_13_hub_config.deploy.json"
+                    hub_cmd = "cd ~/v14_autotrade && ./venv/bin/python3 v9_13_hub_live.py --config v9_13_hub_config.json --deploy-config v9_13_hub_config.deploy.json"
                     subprocess.run(["tmux", "send-keys", "-t", "autotrade:2", "C-c"], capture_output=True)
                     time.sleep(1)
                     subprocess.run(["tmux", "send-keys", "-t", "autotrade:2", hub_cmd, "C-m"], capture_output=True)
@@ -1815,14 +1815,20 @@ class ControlDashboardHandler(SimpleHTTPRequestHandler):
                 elif action in ("all", "restart_all"):
                     # 重啟 IB Gateway + Hub + Shadow
                     subprocess.run(["docker", "restart", "ibgateway"], capture_output=True, text=True, timeout=45)
-                    hub_cmd = "cd ~/ibkr_paper_trading/v14_autotrade && ./venv/bin/python3 v9_13_hub_live.py --config v9_13_hub_config.json --deploy-config v9_13_hub_config.deploy.json"
+                    hub_cmd = "cd ~/v14_autotrade && ./venv/bin/python3 v9_13_hub_live.py --config v9_13_hub_config.json --deploy-config v9_13_hub_config.deploy.json"
                     subprocess.run(["tmux", "send-keys", "-t", "autotrade:2", "C-c"], capture_output=True)
                     time.sleep(1)
                     subprocess.run(["tmux", "send-keys", "-t", "autotrade:2", hub_cmd, "C-m"], capture_output=True)
-                    shadow_cmd = "cd ~/ibkr_paper_trading/v14_autotrade && ./venv/bin/python3 v17_shadow_hub_realtime.py --config v17_shadow_config.json"
-                    subprocess.run(["tmux", "send-keys", "-t", "autotrade:4", "C-c"], capture_output=True)
+                    
+                    # 檢查並確保 Shadow 窗口存在
+                    shadow_check = subprocess.run(["tmux", "list-windows", "-t", "autotrade"], capture_output=True, text=True)
+                    if "Shadow" not in shadow_check.stdout:
+                        subprocess.run(["tmux", "new-window", "-t", "autotrade", "-n", "Shadow"], capture_output=True)
+                    
+                    shadow_cmd = "cd ~/v14_autotrade && ./venv/bin/python3 v17_shadow_hub_realtime.py --config v17_shadow_config.json"
+                    subprocess.run(["tmux", "send-keys", "-t", "autotrade:Shadow", "C-c"], capture_output=True)
                     time.sleep(1)
-                    subprocess.run(["tmux", "send-keys", "-t", "autotrade:4", shadow_cmd, "C-m"], capture_output=True)
+                    subprocess.run(["tmux", "send-keys", "-t", "autotrade:Shadow", shadow_cmd, "C-m"], capture_output=True)
                     resp = {
                         "status": "ok",
                         "action": "restart_all",
